@@ -12,7 +12,7 @@ RUN apt-get update \
         fluxbox \
         git \
         gnupg \
-        openjdk-17-jre-headless \
+        openjdk-17-jre \
         novnc \
         x11vnc \
         xvfb \
@@ -41,6 +41,5 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir -r /tmp/requirements.txt
 
 COPY scripts/wait-for-test-services.sh /usr/local/bin/wait-for-test-services
-RUN chmod +x /usr/local/bin/wait-for-test-services
 
 CMD ["bash"]

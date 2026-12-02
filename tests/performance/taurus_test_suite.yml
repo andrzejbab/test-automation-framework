@@ -14,7 +14,7 @@ scenarios:
     script: tests/performance/user_management.jmx
     properties:
       protocol: http
-      host: 127.0.0.1
+      host: backend
       port_nr: 8000
       test_user_csv_path: tests/performance/data/jmeter_test_users.csv
 modules:

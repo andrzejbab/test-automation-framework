@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-# Start virtual frame buffer in background
-Xvfb :99 -screen 0 1920x1080x24 &
-#Xvfb :99 -screen 0 1600x800x24 &
-
-# Set display environment variable for this process and child processes
 export DISPLAY=:99
 
-# Start Fluxbox window manager
-fluxbox >/tmp/fluxbox.log 2>&1 &
+if [[ ! -S /tmp/.X11-unix/X99 ]]; then
+    ./scripts/start_vnc_desktop_helper.sh
+    for _ in {1..50}; do
+        [[ -S /tmp/.X11-unix/X99 ]] && break
+        sleep 0.1
+    done
+fi
 
-# Start VNC server
-env -u WAYLAND_DISPLAY x11vnc -display :99 -forever -shared -rfbport 5900 -nopw >/tmp/x11vnc.log 2>&1 &
-
-# Start noVNC web proxy
-/usr/share/novnc/utils/novnc_proxy --vnc localhost:5900 --listen 6080 >/tmp/novnc.log 2>&1 &
+if [[ ! -S /tmp/.X11-unix/X99 ]]; then
+    printf 'Could not start Xvfb on display :99. Check that Xvfb is installed and inspect its startup errors.\n' >&2
+    exit 1
+fi

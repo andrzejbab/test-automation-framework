@@ -218,6 +218,10 @@ The application designated for testing is a web-based Software as a Service (Saa
 If the application images are private, log in to GitHub Container Registry:
 
 ```bash
+# Set the token in the host terminal where you run Docker Compose.
+# Use a GitHub token that can read the package (read:packages; private repositories may also require repo access). The token stays in that terminal’s environment; run Compose from the same terminal. Avoid putting the token directly in a command, since that can save it in shell history.
+read -s -p "GitHub token: " GITHUB_TOKEN; echo
+export GITHUB_TOKEN
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u GITHUB_USERNAME --password-stdin
 ```
 
@@ -234,9 +238,29 @@ The first build installs the Python test requirements, Chrome, Java, JMeter, and
 
 ```bash
 docker compose build test-runner
+docker compose --profile test up -d
+```
+### 3) Test-runner open options 
+#### - Open the workspace inside test-runner and run test
+
+The repository includes a Dev Container configuration that connects VS Code to the test-runner container and starts the app dependencies.
+
+On Linux, set `LOCAL_UID` and `LOCAL_GID` in the project `.env` file to the values printed by `id -u` and `id -g`. This lets the container write test reports and generated files as your host user. For example, if those commands print `1001` and `1001`, add:
+
+```env
+LOCAL_UID=1001
+LOCAL_GID=1001
 ```
 
-### 3) Open a test-runner shell and run tests
+Then install the VS Code **Dev Containers** extension, open the repository folder, and run **Dev Containers: Reopen in Container** from the Command Palette. On first use, VS Code builds the test-runner image and starts the backend, frontend, Postgres, and Mailpit services. When setup completes:
+
+- Open the Testing panel to discover and run pytest tests in the container.
+- Use a test's **Debug Test** action to debug it in the container.
+- Or open a test file and press `F5` to use the **Debug current pytest file** launch configuration.
+
+The selected Python interpreter and installed test dependencies are inside the container; you do not need a local Python environment. The runner uses headless Chrome.
+
+#### - Open a test-runner shell and run tests
 
 The repository is mounted into the container at `/workspace`, so edits and generated reports remain on your computer. On Linux or macOS, pass your user ID to avoid root-owned output files:
 
@@ -255,24 +279,7 @@ The container sets the service URLs and database connection settings, so no host
 
 Run `exit` to leave the shell. Stop the app stack when finished with `docker compose down`; add `-v` only if you also want to delete the Postgres data volume.
 
-### Use VS Code Test and Debug buttons
 
-The repository includes a Dev Container configuration that connects VS Code to the test-runner container and starts the app dependencies.
-
-On Linux, set `LOCAL_UID` and `LOCAL_GID` in the project `.env` file to the values printed by `id -u` and `id -g`. This lets the container write test reports and generated files as your host user. For example, if those commands print `1001` and `1001`, add:
-
-```env
-LOCAL_UID=1001
-LOCAL_GID=1001
-```
-
-Then install the VS Code **Dev Containers** extension, open the repository folder, and run **Dev Containers: Reopen in Container** from the Command Palette. On first use, VS Code builds the test-runner image and starts the backend, frontend, Postgres, and Mailpit services. When setup completes:
-
-- Open the Testing panel to discover and run pytest tests in the container.
-- Use a test's **Debug Test** action to debug it in the container.
-- Or open a test file and press `F5` to use the **Debug current pytest file** launch configuration.
-
-The selected Python interpreter and installed test dependencies are inside the container; you do not need a local Python environment. The runner uses headless Chrome.
 
 ## Running Functional Testing
 
@@ -390,11 +397,19 @@ For development / debugging with Codespace install extensions:  "Python Debugger
 ```bash
 docker compose build test-runner
 ```
+### 2)  Start VNC Desktop
+```
+# Start VNC desktop 
+./scripts/start_vnc_desktop.sh
+
+# Stop VNC desktop (when needed)
+./sripts/close_vnc_desktop.sh
+```
 
 ### 2) Run the visible UI tests
 
 ```bash
-./scripts/run_ui_tests_no_headless.sh
+pytest tests/ui -m ui --ui-headless false
 ```
 
 The script starts a virtual desktop on display `:99` if one is not already running. In VS Code, open the forwarded port at:
@@ -408,7 +423,7 @@ Click **Connect** to view the browser. The VNC server uses the Xvfb display, so 
 ### Open JMeter GUI with VNC
 ```bash
 export DISPLAY=:99
-export JMETER_HOME=/workspaces/test-automation-framework/apache-jmeter-5.6.3
+export JMETER_HOME=/opt/apache-jmeter-5.6.3
 export PATH="$JMETER_HOME/bin:$PATH"
 jmeter
 ```

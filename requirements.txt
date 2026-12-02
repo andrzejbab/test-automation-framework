@@ -1,5 +1,6 @@
 selenium
 pytest
+pytest-mock
 pytest-cov  
 pytest-xdist
 requests_mock
