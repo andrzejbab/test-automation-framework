@@ -3,6 +3,7 @@ pytest
 pytest-mock
 pytest-cov  
 pytest-xdist
+pyotp
 requests_mock
 requests
 webdriver-manager

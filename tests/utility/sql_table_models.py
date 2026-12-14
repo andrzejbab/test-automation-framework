@@ -15,3 +15,11 @@ class User(Base):
   first_name = Column(String)
   last_name = Column(String)
   is_active = Column(Boolean)
+
+class MfaConfiguration(Base):
+  __tablename__ = "mfa_mfaconfiguration"
+
+  id = Column(Integer, primary_key=True)
+  enabled = Column(Boolean)
+  enrollment_required = Column(Boolean)
+  user_id = Column(Integer)

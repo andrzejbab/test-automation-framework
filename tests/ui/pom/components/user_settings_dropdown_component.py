@@ -4,6 +4,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 from ui.pom.pages.user_management.change_password_page import ChangePasswordPage
 from ui.pom.base.base_component import BaseComponent
+import allure
 
 class UserSettingsDropdownComponent(BaseComponent):
 
@@ -14,6 +15,7 @@ class UserSettingsDropdownComponent(BaseComponent):
         self.dropdown_user_name = (By.ID, "dropdown-user-name")
         self.dropdown_change_password = (By.ID, "dropdown-change-password")
         self.logout_button = (By.ID, "dropdown-logout")
+        self.my_profile = (By.ID, "dropdown-profile")
 
     def _is_dropdown_open(self):
         toggle = self.wait.until(EC.element_to_be_clickable(self.toggle))
@@ -43,3 +45,10 @@ class UserSettingsDropdownComponent(BaseComponent):
         self._open_dropdown()
         actual_username = self._get_username()
         return  "Guest" not in actual_username
+
+    @allure.step("Navigate to user profile")
+    def navigate_to_user_profile(self):
+        self._open_dropdown()
+        self.wait_until_element_to_be_clickable(self.my_profile).click()
+        from ui.pom.pages.user_management.profile_page import ProfilePage
+        return ProfilePage(self.driver)

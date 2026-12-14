@@ -46,5 +46,5 @@ def assert_response(
     else:
         warnings.warn(f"Schema check is off!", UserWarning)
 
-    # safety guard used to prevent your program from crashing when an API sends back an empty response.
+    # safety guard used to prevent crashing when an API sends back an empty response.
     return response.json() if response.text else None

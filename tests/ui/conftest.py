@@ -76,9 +76,33 @@ def driver(pytestconfig: pytest.Config):
 @pytest.fixture()
 def log_in_user(new_user_account, driver): 
     """Create new user and login to default news page"""
-    news_page = LoginPage(driver).open().login_as_valid_user(new_user_account.get("email"), 
-                                                   new_user_account.get("password"))
-    assert news_page.top_bar.user_settings_dropdown.check_user_registered()
-    yield news_page
+    with allure.step("Login valid user with MFA verifiction"):
+        start_page = LoginPage(driver).open().login_as_valid_user(new_user_account.get("email"), 
+                                                    new_user_account.get("password"))
+        start_page.handle_cookie_popup()
+    with allure.step("Verify user is logged in"):
+        assert start_page.top_bar.user_settings_dropdown.check_user_registered()
+    yield start_page
     # cleanup
-    assert news_page.top_bar.user_settings_dropdown.logout_click().is_loaded()
+    with allure.step("Logout"):
+        assert start_page.top_bar.user_settings_dropdown.logout_click().is_loaded()
+
+
+@pytest.fixture()
+def log_in_user_with_mfa(new_user_account_with_mfa_enable, driver): 
+    """Create new user and login to default news page"""
+    user, mfa_generator = new_user_account_with_mfa_enable
+    with allure.step("1. Login valid user with MFA verifiction"):
+        mfa_verification_page = LoginPage(driver).open().login_as_valid_user(
+                                                   user.get("email"), 
+                                                   user.get("password"),
+                                                   mfa_enabled = True
+                                                   )
+    with allure.step("2. Complete MFA verification"):
+        start_page = mfa_verification_page.verify_mfa_code(totp_code=mfa_generator.generate_mfa_code())
+        start_page.handle_cookie_popup()
+    with allure.step("3. Verify user is logged in"):
+        assert start_page.top_bar.user_settings_dropdown.check_user_registered()
+    yield start_page
+    with allure.step("4. Logout"):
+         assert start_page.top_bar.user_settings_dropdown.logout_click().is_loaded()

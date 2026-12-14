@@ -29,6 +29,7 @@ class TestUserManagementLoginUser:
         """
         news_page: NewsPage = self.login_page.open().login_as_valid_user(new_user_account.get("email"), 
                                                    new_user_account.get("password"))
+        news_page.handle_cookie_popup()
         assert news_page.top_bar.user_settings_dropdown.check_user_registered()
         assert news_page.top_bar.user_settings_dropdown.logout_click().is_loaded()
 
@@ -66,6 +67,7 @@ class TestUserManagementLoginUser:
         login_page = password_change_page.wait_for_login_redirect()
         assert login_page.is_loaded()
         news_page: NewsPage = self.login_page.open().login_as_valid_user(new_user_account.get("email"), new_password)
+        news_page.handle_cookie_popup()
         assert news_page.top_bar.user_settings_dropdown.check_user_registered()
         assert news_page.top_bar.user_settings_dropdown.logout_click().is_loaded()
 
@@ -81,6 +83,7 @@ class TestUserManagementLoginUser:
         login_page = self.landing_page.open().click_login_in()
         news_page: NewsPage = login_page.login_as_valid_user(new_user_account.get("email"), 
                                                    new_user_account.get("password"))
+        news_page.handle_cookie_popup()
         assert news_page.top_bar.user_settings_dropdown.check_user_registered()
         assert news_page.top_bar.user_settings_dropdown.logout_click().is_loaded()
 

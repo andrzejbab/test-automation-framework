@@ -44,3 +44,13 @@ class Base:
     def wait_until_presence_of_element_located(self, element):
         return self.wait.until(EC.presence_of_element_located(element))
 
+    # Returns a list ([] when absent), 
+    # so you can safely check if a visible error element exists
+    def find_elements(self, element):
+        return self.driver.find_elements(*element)
+
+    # Check that the given text is present in the specified element.
+    def wait_until_text_to_be_preset_in_element(self, element, expected_message):
+        return self.wait.until(EC.text_to_be_present_in_element(element, expected_message))
+
+

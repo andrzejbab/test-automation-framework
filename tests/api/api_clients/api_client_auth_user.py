@@ -21,3 +21,14 @@ class ApiClientAuthUser(ApiClient):
     
     def accept_legal_terms(self, data: Dict[str, bool]) -> requests.Response:
         return self._request("post","/api/user_management/legal/accept/", json=data)
+
+    def mfa_setup(self, data: Dict[str, bool]) -> requests.Response:
+        return self._request("post", "/api/mfa/setup/", json=data)
+
+    def mfa_verify_authorized(self, code: str):
+        payload = {'code': code}
+        return self._request("post", f"/api/mfa/verify/", json=payload)
+
+    def mfa_disable(self, password: str, code: str):
+        payload = {"password": password, 'code': code}
+        return self._request("post", f"/api/mfa/disable/", json=payload)

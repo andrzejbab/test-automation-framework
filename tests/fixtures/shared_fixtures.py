@@ -6,9 +6,10 @@ from api.api_clients.api_client_auth_user import ApiClientAuthUser
 from api.api_clients.api_client_auth_admin import ApiClientAuthAdmin 
 from api.api_clients.api_client_base import ApiClient, MockApiClient
 from utility.utility import get_option_env, fetch_and_validate_tokens
-from utility.factories import make_user_data_abonament_testing
+from utility.factories import UserData, AbonamentType
 from utility.emails import get_activation_token_from_email_body, clear_emails_mailpit
 from utility.db_manager import DatabaseManager
+from utility.mfa import MFA
 
 
 @pytest.fixture(scope="session")
@@ -43,6 +44,7 @@ def auth_api_client(api_base_url, new_user_account):
     yield client
     # Teardown, cleanup
 
+
 @pytest.fixture(scope="function")
 def no_auth_api_client(api_base_url, new_user_account):
     """Return standalone client configured with user tokens"""
@@ -62,10 +64,10 @@ def clean_mailpit(pytestconfig: pytest.Config):
 @pytest.fixture(scope="function")
 def registered_user(api_client):
     """Register a new user (unactivated) - for contract tests and activation flows"""
-    user_data = make_user_data_abonament_testing()
-    response = api_client.api_register_user(**user_data)
+    user_data = UserData(abonament=AbonamentType.TEST)
+    response = api_client.api_register_user(**user_data.data)
     assert response.status_code == 201, f"Failed to register user: {response.text}"
-    return user_data
+    return user_data.data
 
 
 @pytest.fixture(scope="function")
@@ -78,8 +80,10 @@ def activated_user(api_client, registered_user):
     assert response.status_code == 302, f"Failed to activate user: {response.text}"
     return registered_user
 
+
 @pytest.fixture(scope="function")
 def activated_user_reset_password(api_client, activated_user):
+    """Provides user with pasword reset request"""
     user_email = activated_user.get("email")
     response = api_client.api_password_reset(user_email)
     assert response.status_code == 200, f"Failed to reset password: {response.text}"
@@ -92,6 +96,22 @@ def new_user_account(activated_user, auth_api_client_admin):
     # Cleanup - remove user
     response = auth_api_client_admin.api_delete_user(activated_user.get("email"))
     assert response.status_code == 200, f"Failed to delete user: {response.text}"
+
+
+@pytest.fixture(scope="function")
+def new_user_account_with_mfa_enable(auth_api_client, new_user_account):
+    """Provides user with mfa activated"""
+    password = new_user_account.get("password")
+    data = {"password": password}
+    response = auth_api_client.mfa_setup(data)
+    assert response.status_code == 200, f"Failed setup mfa: {response.text}"
+    secret = response.json().get('secret')
+    mfa_generator = MFA(secret)
+    totp_code = mfa_generator.generate_mfa_code()
+    response_verify = auth_api_client.mfa_verify_authorized(totp_code).json()
+    assert response_verify.get("mfa_enabled")
+    auth_api_client.set_api_tokens(api_tokens=response_verify)
+    yield new_user_account, mfa_generator
 
 
 @pytest.fixture(scope="session")
@@ -119,6 +139,12 @@ def db_session(db_manager):
     yield session
     # Clean up
     session.close()
+
+from utility.mfa import MfaDbAssertions
+
+@pytest.fixture
+def mfa_db(db_session) -> MfaDbAssertions:
+    return MfaDbAssertions(db_session)
 
 
 @pytest.fixture(scope="session")

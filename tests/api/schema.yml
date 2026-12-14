@@ -832,6 +832,92 @@ paths:
                 items:
                   $ref: '#/components/schemas/Email'
           description: ''
+  /api/mfa/disable/:
+    post:
+      operationId: mfa_disable_create
+      description: Requires the current password and a fresh TOTP code.
+      summary: Disable authenticator MFA
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                code:
+                  type: string
+                  example: '123456'
+              required:
+              - password
+              - code
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: MFA disabled.
+        '400':
+          description: Incorrect password or authenticator code.
+        '401':
+          description: Authentication required.
+  /api/mfa/setup/:
+    post:
+      operationId: mfa_setup_create
+      description: Requires the current password for authenticated enrollment, or
+        a valid login setup challenge.
+      summary: Start authenticator enrollment
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                temp_token:
+                  type: string
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: TOTP enrollment URI and QR code.
+        '400':
+          description: Incorrect password or MFA is already enabled.
+        '401':
+          description: Authentication required or setup challenge expired.
+  /api/mfa/verify/:
+    post:
+      operationId: mfa_verify_create
+      description: Verifies TOTP during login or completes an authenticated MFA enrollment.
+      summary: Verify authenticator code
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  example: '123456'
+                temp_token:
+                  type: string
+              required:
+              - code
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: MFA verified; returns full JWT tokens.
+        '401':
+          description: Invalid code or expired/reused challenge.
   /api/payments-management/training-payments/:
     get:
       operationId: payments_management_training_payments_retrieve
@@ -2616,23 +2702,21 @@ paths:
           content:
             application/json:
               schema:
-                application/json:
-                  type: object
-                  properties:
-                    message:
-                      type: string
-                      example: Haslo zostalo zresetowane.
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Haslo zostalo zresetowane.
           description: Password reset successful.
         '400':
           content:
             application/json:
               schema:
-                application/json:
-                  type: object
-                  properties:
-                    error:
-                      type: string
-                      example: Haslo jest wymagane.
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Haslo jest wymagane.
           description: Password is required.
   /api/user_management/legal/accept/:
     post:
@@ -2765,48 +2849,49 @@ paths:
           content:
             application/json:
               schema:
-                application/json:
-                  type: object
-                  properties:
-                    username:
-                      type: string
-                      example: user1
-                    email:
-                      type: string
-                      example: user1@example.com
-                    abonament:
-                      type: string
-                      example: premium
-                    user_type:
-                      type: string
-                      example: abonament
-                    profile_id:
-                      type: integer
-                      example: 123
-                    email_verified:
-                      type: boolean
-                      example: true
-                    terms_accepted_at:
-                      type: string
-                      format: date-time
-                      nullable: true
-                      example: '2026-10-25T16:21:12Z'
-                    privacy_policy_accepted_at:
-                      type: string
-                      format: date-time
-                      nullable: true
-                      example: '2026-10-25T16:21:12Z'
+                type: object
+                properties:
+                  username:
+                    type: string
+                    example: user1
+                  email:
+                    type: string
+                    example: user1@example.com
+                  abonament:
+                    type: string
+                    example: premium
+                  user_type:
+                    type: string
+                    example: abonament
+                  profile_id:
+                    type: integer
+                    example: 123
+                  email_verified:
+                    type: boolean
+                    example: true
+                  mfa_enabled:
+                    type: boolean
+                    example: false
+                  terms_accepted_at:
+                    type: string
+                    format: date-time
+                    nullable: true
+                    example: '2026-10-25T16:21:12Z'
+                  privacy_policy_accepted_at:
+                    type: string
+                    format: date-time
+                    nullable: true
+                    example: '2026-10-25T16:21:12Z'
           description: Authenticated user profile data.
         '401':
           content:
             application/json:
               schema:
-                application/json:
-                  type: object
-                  properties:
-                    detail:
-                      type: string
-                      example: Authentication credentials were not provided.
+                type: object
+                properties:
+                  detail:
+                    type: string
+                    example: Authentication credentials were not provided.
           description: Authentication required.
   /api/user_management/profile/update/:
     patch:
@@ -2864,6 +2949,10 @@ paths:
                 accept_privacy_policy:
                   type: boolean
                   example: true
+                enable_mfa:
+                  type: boolean
+                  example: false
+                  description: Require authenticator enrollment at the first login.
                 abonament:
                   type: string
                   example: basic
@@ -2914,7 +3003,9 @@ paths:
   /api/user_management/token/:
     post:
       operationId: user_management_token_create
-      description: Authenticate user and return JWT access and refresh tokens.
+      description: Authenticate user. Accounts without MFA receive JWT access and
+        refresh tokens. Accounts with MFA receive a short-lived challenge and must
+        verify a TOTP code before full tokens are issued.
       summary: Obtain JWT token pair
       tags:
       - Authentication
@@ -2960,6 +3051,17 @@ paths:
                   access:
                     type: string
                     example: access_token
+                  status:
+                    type: string
+                    enum:
+                    - mfa_required
+                    - mfa_setup_required
+                  temp_token:
+                    type: string
+                    description: Short-lived, one-time MFA challenge token.
+                  expires_in:
+                    type: integer
+                    example: 300
           description: ''
         '401':
           content:

@@ -1,7 +1,7 @@
 import allure
 from selenium.webdriver.common.by import By
    
-from ui.constants import LOGIN_URL_FRAGMENT, CLUB_MANAGEMENT_URL_FRAGMENT
+from ui.constants import LOGIN_URL_FRAGMENT
 from selenium.common.exceptions import TimeoutException
 
 from utility.utility import get_url_ui
@@ -38,17 +38,19 @@ class LoginPage(BasePage):
     
     # Allure automatically replaces {username} with the value passed into the method
     @allure.step("Login as valid user: {username}")
-    def login_as_valid_user(self, username: str, password: str):
+    def login_as_valid_user(self, username: str, password: str, mfa_enabled: bool = False):
         """Fills form, clicks login, waits for transition, and returns next page."""
         self._enter_username(username=username)
         self._enter_password(password=password)
         self._click_login()
-        self.handle_cookie_popup()
-        self.wait_until_url_contain(text=CLUB_MANAGEMENT_URL_FRAGMENT)
-        
-        # Fixing circular import problem
-        from ui.pom.pages.news_page import NewsPage
-        return NewsPage(self.driver)
+        if mfa_enabled:
+            from ui.pom.pages.user_management.mfa_verification_page import MfaVerificationPage
+            return MfaVerificationPage(self.driver)
+        else: 
+            # Fixing circular import problem
+            from ui.pom.pages.news_page import NewsPage
+            return NewsPage(self.driver)     
+
     
     @allure.step("Attempt login with invalid credentials for user: {username}")
     def login_as_invalid_user(self, username: str, password: str):

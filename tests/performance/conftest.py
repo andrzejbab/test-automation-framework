@@ -2,9 +2,8 @@ import pytest
 import csv
 import yaml
 from pathlib import Path
-from utility.factories import make_user_data_abonament_basic
+from utility.factories import UserData, AbonamentType
 from utility.emails import get_activation_token_from_email_body
-from utility.factories import make_user_data_abonament_basic
 from utility.utility import get_option_env, resolve_jmeter_target
 
 
@@ -42,7 +41,7 @@ def jmeter_new_user_accounts(api_client, update_jmeter_target):
     jmeter_user_count = int(jmeter["concurrency"])
 
     for cnt in range(jmeter_user_count):
-        user_data = make_user_data_abonament_basic()
+        user_data = UserData(abonament=AbonamentType.STANDARD)
         response = api_client.api_register_user(**user_data)
         assert response.status_code == 201, f"Failed to create user: {response.text}"
 

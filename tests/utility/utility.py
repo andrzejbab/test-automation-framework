@@ -155,3 +155,8 @@ def resolve_jmeter_target(api_url: str) -> tuple[str, str, str]:
         port = ""
 
     return protocol, host, port
+
+def assert_valid_jwt(token: str, token_name: str) -> None:
+    assert isinstance(token, str) and len(token.split(".")) == 3, (
+        f"{token_name} is not a valid JWT format"
+    )

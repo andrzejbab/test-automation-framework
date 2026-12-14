@@ -61,13 +61,15 @@ class ApiClient:
         return self._request('get', "/api/schema/", headers= headers)
 
     # Creates a new user with default club context and sends an activation email.
-    def api_register_user(self, email: str, password: str, accept_terms: bool, accept_privacy_policy: bool, abonament: str) -> requests.Response:
+    def api_register_user(self, email: str, password: str, accept_terms: bool, 
+                          accept_privacy_policy: bool, enable_mfa: bool ,abonament: str) -> requests.Response:
         headers = {'Authorization': None}
         payload = {
             "email": email,
             "password": password,
             "accept_terms": accept_terms,
             "accept_privacy_policy": accept_privacy_policy,
+            "enable_mfa": enable_mfa,
             "abonament": abonament
         }
         return self._request("post","/api/user_management/register/", json=payload, headers=headers)
@@ -92,6 +94,11 @@ class ApiClient:
     def api_password_reset_confirm_get(self, token: str) -> requests.Response:
         headers = {'Authorization': None}
         return self._request("get", f"/api/user_management/password_reset_confirm/{token}/", headers=headers)
+
+    def mfa_verify(self, code: str, temp_token: str):
+        headers = {'Authorization': None}
+        payload = {'code': code, 'temp_token': temp_token}
+        return self._request("post", f"/api/mfa/verify/", json=payload, headers=headers)
 
 
     
