@@ -10,6 +10,8 @@ from utility.factories import UserData, AbonamentType
 from utility.emails import get_activation_token_from_email_body, clear_emails_mailpit
 from utility.db_manager import DatabaseManager
 from utility.mfa import MFA
+from utility.mfa import MfaDbAssertions
+from stubs_mocks.mock_oauth2_server import MockOAuth2Server
 
 
 @pytest.fixture(scope="session")
@@ -140,7 +142,21 @@ def db_session(db_manager):
     # Clean up
     session.close()
 
-from utility.mfa import MfaDbAssertions
+
+# def _mock_oauth2_server_url():
+#     return os.getenv("MOCK_OAUTH2_SERVER_URL", "http://localhost:8090").rstrip("/")
+
+
+@pytest.fixture
+def google_oidc_stub(pytestconfig):
+    mock_oauth2_server_url = get_option_env(pytestconfig, "--mock_oauth2_server_url", "MOCK_OAUTH2_SERVER_URL")
+    stub = MockOAuth2Server(mock_oauth2_server_url)
+    try:
+        yield stub
+    finally:
+        stub.close()
+
+
 
 @pytest.fixture
 def mfa_db(db_session) -> MfaDbAssertions:

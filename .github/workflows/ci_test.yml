@@ -31,6 +31,8 @@ jobs:
           DJANGO_ADMIN_EMAIL=${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
           DJANGO_ADMIN_PASSWORD=${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
           REACT_APP_FRONTEND_HOST=${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+          GOOGLE_OIDC_TOKEN_ENDPOINT=http://mock-oauth2-server:8080/default/token
+          GOOGLE_OIDC_JWKS_ENDPOINT=http://mock-oauth2-server:8080/default/jwks
           EOF
           printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
       

@@ -240,6 +240,13 @@ The first build installs the Python test requirements, Chrome, Java, JMeter, and
 docker compose build test-runner
 docker compose --profile test up -d
 ```
+
+For OIDC tests, set these values in `.env` so the backend uses the mock provider:
+
+```env
+GOOGLE_OIDC_TOKEN_ENDPOINT=http://mock-oauth2-server:8080/default/token
+GOOGLE_OIDC_JWKS_ENDPOINT=http://mock-oauth2-server:8080/default/jwks
+```
 ### 3) Test-runner open options 
 #### - Open the workspace inside test-runner and run test
 
@@ -252,7 +259,7 @@ LOCAL_UID=1001
 LOCAL_GID=1001
 ```
 
-Then install the VS Code **Dev Containers** extension, open the repository folder, and run **Dev Containers: Reopen in Container** from the Command Palette. On first use, VS Code builds the test-runner image and starts the backend, frontend, Postgres, and Mailpit services. When setup completes:
+Then install the VS Code **Dev Containers** extension, open the repository folder, and run **Dev Containers: Reopen in Container** from the Command Palette. On first use, VS Code builds the test-runner image and starts the backend, frontend, Postgres, Mailpit, and mock OAuth2 services. When setup completes:
 
 - Open the Testing panel to discover and run pytest tests in the container.
 - Use a test's **Debug Test** action to debug it in the container.
@@ -269,7 +276,7 @@ LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
   docker compose --profile test run --rm test-runner bash
 ```
 
-The runner waits for the application, frontend, and Mailpit to respond before opening the shell. From inside it:
+The runner waits for the application, frontend, Mailpit, and mock OAuth2 server to respond before opening the shell. From inside it:
 
 ```bash
 pytest -m "contract or api or ui"

@@ -17,3 +17,5 @@ urwid<3.0
 datamodel-code-generator
 sqlalchemy
 psycopg[binary]
+cryptography
+authlib

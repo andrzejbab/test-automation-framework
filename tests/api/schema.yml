@@ -126,6 +126,119 @@ paths:
           description: Thread not found.
         '403':
           description: Missing permissions.
+  /api/auth/google/callback/:
+    get:
+      operationId: auth_google_callback_retrieve
+      description: Google redirects the browser here after consent. The server validates
+        state, exchanges the authorization code using PKCE, verifies the ID token,
+        and checks that the Google email belongs to an eligible existing Klubobaza
+        account.
+      summary: Handle Google sign-in callback
+      parameters:
+      - in: query
+        name: code
+        schema:
+          type: string
+        description: Authorization code returned when Google sign-in succeeds.
+      - in: query
+        name: error
+        schema:
+          type: string
+        description: Google OAuth error returned when the user cancels or authorization
+          fails.
+      - in: query
+        name: state
+        schema:
+          type: string
+        description: OAuth state returned by Google.
+        required: true
+      tags:
+      - Authentication
+      security:
+      - {}
+      responses:
+        '302':
+          description: Redirects to the frontend. On success, includes a short-lived,
+            single-use google_code in the URL fragment. On failure, includes a google_error
+            query parameter.
+  /api/auth/google/exchange/:
+    post:
+      operationId: auth_google_exchange_create
+      description: Consumes the single-use code returned in the callback URL fragment
+        and returns Klubobaza tokens. Google tokens are never returned to the frontend.
+        This endpoint does not require authentication.
+      summary: Exchange Google login code
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleCodeExchangeRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GoogleCodeExchangeRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GoogleCodeExchangeRequestRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleLoginSuccess'
+              examples:
+                TokenResponse:
+                  value:
+                    access: <access-token>
+                    refresh: <refresh-token>
+                    username: member@example.com
+                  summary: Token response
+                MFAChallengeResponse:
+                  value:
+                    status: mfa_required
+                    temp_token: <temporary-challenge-token>
+                    expires_in: 300
+                    username: member@example.com
+                  summary: MFA challenge response
+          description: Returns JWT access and refresh tokens, or an MFA challenge
+            if the account requires authenticator verification or setup.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleLoginError'
+          description: The code is missing, invalid, expired, or already used.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleLoginError'
+          description: The account is inactive or is not eligible for Google sign-in.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleLoginError'
+          description: The Google identity is linked to a different account.
+  /api/auth/google/start/:
+    get:
+      operationId: auth_google_start_retrieve
+      description: Creates a short-lived OAuth state, OIDC nonce, and PKCE verifier
+        in the browser session, then redirects to Google. No authentication is required.
+      summary: Start Google sign-in
+      tags:
+      - Authentication
+      security:
+      - {}
+      responses:
+        '302':
+          description: Redirects the browser to Google OAuth consent.
+        '503':
+          description: Google sign-in is not configured on the server.
   /api/club-calendar/events/:
     get:
       operationId: club_calendar_events_list
@@ -893,7 +1006,9 @@ paths:
   /api/mfa/verify/:
     post:
       operationId: mfa_verify_create
-      description: Verifies TOTP during login or completes an authenticated MFA enrollment.
+      description: Verifies TOTP during login with a challenge, completes authenticated
+        enrollment with a bearer token, or re-verifies active MFA with an MFA-authenticated
+        bearer token.
       summary: Verify authenticator code
       tags:
       - Authentication
@@ -3759,6 +3874,45 @@ components:
           type: boolean
       required:
       - recipients
+    GoogleCodeExchangeRequestRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - code
+    GoogleLoginError:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    GoogleLoginSuccess:
+      type: object
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+        username:
+          type: string
+        status:
+          $ref: '#/components/schemas/GoogleLoginSuccessStatusEnum'
+        temp_token:
+          type: string
+        expires_in:
+          type: integer
+    GoogleLoginSuccessStatusEnum:
+      enum:
+      - mfa_required
+      - mfa_setup_required
+      type: string
+      description: |-
+        * `mfa_required` - mfa_required
+        * `mfa_setup_required` - mfa_setup_required
     KindEnum:
       enum:
       - closed

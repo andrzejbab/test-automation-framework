@@ -100,6 +100,21 @@ class ApiClient:
         payload = {'code': code, 'temp_token': temp_token}
         return self._request("post", f"/api/mfa/verify/", json=payload, headers=headers)
 
+    ## OAUTH 2.0
+    def auth_google_start(self):
+        headers = {'Authorization': None}
+        return self._request("get", f"/api/auth/google/start/",  headers=headers, allow_redirects=False)  
+
+    def auth_google_callback(self,  state: str, code: str="", error: str=""):
+        headers = {'Authorization': None}
+        params = {k: v for k, v in {"code": code, "error": error, "state": state}.items() if v}
+        return self._request("get", f"/api/auth/google/callback/", params=params, headers=headers, allow_redirects=False) 
+     
+    def auth_google_exchange(self, code: str):
+        headers = {'Authorization': None}
+        payload = {'code': code}
+        return self._request("post", f"/api/auth/google/exchange/",  headers=headers, json=payload)  
+
 
     
 class MockApiClient:

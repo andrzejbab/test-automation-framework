@@ -23,6 +23,16 @@ services:
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
+
+  mock-oauth2-server:
+    image: ghcr.io/navikt/mock-oauth2-server:6.1.1
+    profiles: ["test"]
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      JSON_CONFIG_PATH: /config/mock-oauth2-server.json
+    volumes:
+      - ./tests/stubs_mocks/mock_oauth2_server_config.json:/config/mock-oauth2-server.json:ro
   
   backend:
     image: ghcr.io/andrzejbab/klubster/backend:latest
@@ -44,6 +54,16 @@ services:
       - POSTGRES_PORT=5432
       - BACKEND_HOST=${BACKEND_HOST:-http://localhost:8000}
       - FRONTEND_HOST=${FRONTEND_HOST:-http://localhost:3000}
+      - GOOGLE_OIDC_CLIENT_ID=${GOOGLE_OIDC_CLIENT_ID:-GOOGLE_OIDC_CLIENT_ID}
+      - GOOGLE_OIDC_CLIENT_SECRET=${GOOGLE_OIDC_CLIENT_SECRET:-GOOGLE_OIDC_CLIENT_SECRET}
+      - GOOGLE_OIDC_REDIRECT_URI=${GOOGLE_OIDC_REDIRECT_URI:-}
+      - GOOGLE_OIDC_AUTHORIZATION_ENDPOINT=${GOOGLE_OIDC_AUTHORIZATION_ENDPOINT:-https://accounts.google.com/o/oauth2/v2/auth}
+      - GOOGLE_OIDC_TOKEN_ENDPOINT=${GOOGLE_OIDC_TOKEN_ENDPOINT:-http://mock-oauth2-server:8080/default/token}
+      - GOOGLE_OIDC_JWKS_ENDPOINT=${GOOGLE_OIDC_JWKS_ENDPOINT:-http://mock-oauth2-server:8080/default/jwks}
+      - GOOGLE_OIDC_ISSUER=${GOOGLE_OIDC_ISSUER:-https://accounts.google.com}
+      - GOOGLE_OIDC_SESSION_KEY=${GOOGLE_OIDC_SESSION_KEY:-google_oidc_transactions}
+      - GOOGLE_OIDC_TRANSACTION_TTL_SECONDS=${GOOGLE_OIDC_TRANSACTION_TTL_SECONDS:-600}
+      - GOOGLE_OIDC_EXCHANGE_TTL_SECONDS=${GOOGLE_OIDC_EXCHANGE_TTL_SECONDS:-300}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1},backend,frontend
       - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://localhost:8000}
       - DJANGO_SUPERUSER_USERNAME=${DJANGO_ADMIN_USER:-test_admin}
@@ -81,6 +101,7 @@ services:
       - ${XAUTHORITY:-/dev/null}:/tmp/.Xauthority:ro
     environment:
       DISPLAY: ${DISPLAY:-}
+      MOCK_OAUTH2_SERVER_URL: http://mock-oauth2-server:8080
       XAUTHORITY: /tmp/.Xauthority
       TEST_API_BASE_URL: http://backend:8000/
       TEST_API_ADMIN_USERNAME: ${DJANGO_ADMIN_USER:-test_admin}
@@ -102,6 +123,8 @@ services:
       postgres:
         condition: service_healthy
       mailpit:
+        condition: service_started
+      mock-oauth2-server:
         condition: service_started
       backend:
         condition: service_started

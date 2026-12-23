@@ -106,6 +106,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Postgres database password (overrides POSTGRES_PASSWORD)",
     )
 
+    parser.addoption(
+        "--mock_oauth2_server_url",
+        action="store",
+        default=None,
+        help="MOCK OAuth2 Server url (overrides MOCK_OAUTH2_SERVER_URL)",
+    )
+
 
 
 # Load env files before fixtures run.

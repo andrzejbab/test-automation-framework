@@ -22,5 +22,6 @@ wait_for() {
 wait_for backend http://backend:8000/api/schema/
 wait_for frontend http://frontend/
 wait_for mailpit http://mailpit:8025/api/v1/info
+wait_for mock-oauth2-server http://mock-oauth2-server:8080/isalive
 
 exec "$@"
