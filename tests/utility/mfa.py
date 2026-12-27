@@ -3,7 +3,7 @@ import time
 import allure
 from utility.sql_table_models import MfaConfiguration, User
 from utility.assertions import assert_response
-from api.pydantic_models import ApiUserManagementTokenPostResponse
+from system.api.pydantic_models import ApiUserManagementTokenPostResponse
 from utility.utility import assert_valid_jwt
 
 class MFA:

@@ -2,7 +2,7 @@ from urllib.parse import parse_qs, urlparse
 
 import allure
 
-from api.api_clients.api_client_base import ApiClient
+from system.api.api_clients.api_client_base import ApiClient
 from stubs_mocks.mock_oauth2_server import MockOAuth2Server
 
 
@@ -85,3 +85,16 @@ class GoogleOidcFlow:
                 f"got {response.headers['Location']}"
             )
             return login_codes[0]
+
+
+def assert_google_error_redirect(response) -> None:
+    assert response.status_code == 302, (
+        f"Expected status 302, got {response.status_code}. "
+        f"Response body: {response.text}"
+    )
+    assert "Location" in response.headers, (
+        "Expected 'Location' header for redirect response"
+    )
+    redirect_url = urlparse(response.headers["Location"])
+    assert parse_qs(redirect_url.query).get("google_error")
+    assert not parse_qs(redirect_url.fragment).get("google_code")

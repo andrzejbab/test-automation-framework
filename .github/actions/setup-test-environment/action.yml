@@ -1,0 +1,107 @@
+name: Setup Test Environment
+description: Configure and start the Docker Compose test environment
+
+inputs:
+  ghcr_pat:
+    description: GitHub Container Registry token with package read access
+    required: true
+  postgres_db:
+    description: PostgreSQL database name
+    required: false
+    default: db_test
+  postgres_user:
+    description: PostgreSQL database user
+    required: false
+    default: db_test
+  postgres_password:
+    description: PostgreSQL database password
+    required: false
+    default: strong-database-password
+  secret_key:
+    description: Backend secret key
+    required: false
+    default: test_secret_1234567
+  django_admin_user:
+    description: Django administrator username
+    required: false
+    default: test_admin
+  django_admin_email:
+    description: Django administrator email
+    required: false
+    default: test_admin@local.local
+  django_admin_password:
+    description: Django administrator password
+    required: false
+    default: test_admin_pass_1234567
+  backend_host:
+    description: Backend host exposed to the application
+    required: false
+    default: http://localhost:8000
+  frontend_host:
+    description: Frontend host exposed to the application
+    required: false
+    default: http://localhost:3000
+  allowed_hosts:
+    description: Django allowed hosts
+    required: false
+    default: localhost,127.0.0.1
+  react_app_frontend_host:
+    description: Frontend host embedded in the frontend image
+    required: false
+    default: http://localhost:3000
+
+runs:
+  using: composite
+  steps:
+    - name: Create Docker Compose environment file
+      shell: bash
+      env:
+        POSTGRES_DB: ${{ inputs.postgres_db }}
+        POSTGRES_USER: ${{ inputs.postgres_user }}
+        POSTGRES_PASSWORD: ${{ inputs.postgres_password }}
+        SECRET_KEY: ${{ inputs.secret_key }}
+        DJANGO_ADMIN_USER: ${{ inputs.django_admin_user }}
+        DJANGO_ADMIN_EMAIL: ${{ inputs.django_admin_email }}
+        DJANGO_ADMIN_PASSWORD: ${{ inputs.django_admin_password }}
+        BACKEND_HOST: ${{ inputs.backend_host }}
+        FRONTEND_HOST: ${{ inputs.frontend_host }}
+        ALLOWED_HOSTS: ${{ inputs.allowed_hosts }}
+        REACT_APP_FRONTEND_HOST: ${{ inputs.react_app_frontend_host }}
+      run: |
+        printf '%s\n' \
+          "POSTGRES_DB=$POSTGRES_DB" \
+          "POSTGRES_USER=$POSTGRES_USER" \
+          "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" \
+          "POSTGRES_HOST=postgres" \
+          "POSTGRES_PORT=5432" \
+          "SECRET_KEY=$SECRET_KEY" \
+          "DJANGO_ADMIN_USER=$DJANGO_ADMIN_USER" \
+          "DJANGO_ADMIN_EMAIL=$DJANGO_ADMIN_EMAIL" \
+          "DJANGO_ADMIN_PASSWORD=$DJANGO_ADMIN_PASSWORD" \
+          "BACKEND_HOST=$BACKEND_HOST" \
+          "FRONTEND_HOST=$FRONTEND_HOST" \
+          "ALLOWED_HOSTS=$ALLOWED_HOSTS" \
+          "REACT_APP_FRONTEND_HOST=$REACT_APP_FRONTEND_HOST" \
+          "GOOGLE_OIDC_TOKEN_ENDPOINT=http://mock-oauth2-server:8080/default/token" \
+          "GOOGLE_OIDC_JWKS_ENDPOINT=http://mock-oauth2-server:8080/default/jwks" \
+          > .env
+        printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.ghcr_pat }}
+
+    - name: Pull application images and build test runner
+      shell: bash
+      run: |
+        docker compose -f docker-compose.yml pull backend frontend
+        docker compose -f docker-compose.yml --profile test up -d --build
+
+    - name: Wait for test services
+      shell: bash
+      run: |
+        docker compose -f docker-compose.yml exec -T test-runner \
+          /usr/local/bin/wait-for-test-services true

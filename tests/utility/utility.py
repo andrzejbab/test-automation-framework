@@ -13,7 +13,7 @@ from selenium.webdriver.firefox.service import Service as FirefoxService
 from webdriver_manager.chrome import ChromeDriverManager
 from webdriver_manager.firefox import GeckoDriverManager
 
-from api.api_clients.api_client_base import ApiClient
+from system.api.api_clients.api_client_base import ApiClient
 
 def get_abs_path_to_tests() -> Path:
     return Path(__file__).resolve().parents[1]

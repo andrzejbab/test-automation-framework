@@ -1,5 +1,5 @@
 import uuid
-from ui.constants import DEFAULT_DISPLAY_VIEWPORT, DEFAULT_MOBILE_VIEWPORT
+from system.ui.constants import DEFAULT_DISPLAY_VIEWPORT, DEFAULT_MOBILE_VIEWPORT
 import schemathesis
 from dataclasses import asdict, dataclass, field
 

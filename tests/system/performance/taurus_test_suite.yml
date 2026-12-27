@@ -1,0 +1,24 @@
+execution:
+- executor: pytest
+  iterations: 1
+  scenario: prepare-jmeter-user
+- executor: jmeter
+  concurrency: 4
+  ramp-up: 12s
+  hold-for: 20s
+  scenario: jmeter-test
+scenarios:
+  prepare-jmeter-user:
+    script: tests/system/performance/technical/test_technical_create_user.py
+  jmeter-test:
+    script: tests/system/performance/user_management.jmx
+    properties:
+      protocol: http
+      host: localhost
+      port_nr: 8000
+      test_user_csv_path: tests/system/performance/data/jmeter_test_users.csv
+modules:
+  local:
+    sequential: true
+  jmeter:
+    path: apache-jmeter-5.6.3/bin/jmeter

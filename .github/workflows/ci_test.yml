@@ -1,83 +1,285 @@
-name: CI (Pull docker images - Contract/API/UI/Load Tests)
+name: CI Quality Gates
 
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      run_load_test:
+        description: Run the JMeter load test
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  smoke:
+    name: Functional smoke tests
     runs-on: ubuntu-latest
     environment:
       name: Test_Framework
     steps:
-      # Checkout code
       - uses: actions/checkout@v4
 
-      # Create .env file with all required variables
-      # When secrets or env are not available then defaults value will be used for test
-      - name: Create .env file for Docker Compose
-        run: |
-          cat > .env << 'EOF'
-          POSTGRES_DB=${{ secrets.POSTGRES_DB || 'db_test' }}
-          POSTGRES_USER=${{ secrets.POSTGRES_USER || 'db_test' }}
-          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
-          POSTGRES_HOST=${{ secrets.POSTGRES_HOST || 'postgres' }}
-          POSTGRES_PORT=${{ secrets.POSTGRES_PORT || '5432' }}
-          SECRET_KEY=${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
-          BACKEND_HOST=${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          FRONTEND_HOST=${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          ALLOWED_HOSTS=${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
-          DJANGO_ADMIN_USER=${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
-          DJANGO_ADMIN_EMAIL=${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
-          DJANGO_ADMIN_PASSWORD=${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          REACT_APP_FRONTEND_HOST=${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
-          GOOGLE_OIDC_TOKEN_ENDPOINT=http://mock-oauth2-server:8080/default/token
-          GOOGLE_OIDC_JWKS_ENDPOINT=http://mock-oauth2-server:8080/default/jwks
-          EOF
-          printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-      
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: ./.github/actions/setup-test-environment
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_PAT }}
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
-      # Build and start services using Docker Compose
-      - name: Pull app images and build test runner
-        run: |
-          docker compose -f docker-compose.yml pull backend frontend
-          docker compose -f docker-compose.yml --profile test up -d --build
-
-      - name: Wait for test services
-        run: |
-          docker compose -f docker-compose.yml exec -T test-runner \
-            /usr/local/bin/wait-for-test-services true
-
-      # Tests
-      - name: Run Contract, API, UI tests
-        continue-on-error: true
+      - name: Generate Pydantic API models
         run: |
           docker compose -f docker-compose.yml exec -T test-runner \
-            pytest tests/api/intern/test_create_pydantic_models.py
-          docker compose -f docker-compose.yml exec -T test-runner \
-            pytest -m "contract or api or ui" --mobile=false
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
 
-      - name: Generate Allure HTML Report
+      - name: Run functional smoke suite
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system -m "functional and smoke" --mobile=false --strict-markers
+
+      - name: Generate Allure report
         if: always()
         run: |
           docker compose -f docker-compose.yml exec -T test-runner \
             allure generate allure-results -o allure-report --clean
 
-      - name: Upload Allure Report as Artifact
+      - name: Upload Allure report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: allure-html-report
+          name: allure-smoke
           path: allure-report/
-          retention-days: 14 # Keeps the report for 14 days to save storage
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: JMeter load tests
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-smoke
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  contract:
+    name: System-integration contract tests
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Generate Pydantic API models
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
+
+      - name: Run system-integration contract suite
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/test_cases/user_management/contract \
+            -m "system_integration and functional" --mobile=false --strict-markers
+
+      - name: Generate Allure report
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            allure generate allure-results -o allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-contract
+          path: allure-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-contract
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  regression:
+    name: System functional regression
+    needs:
+      - smoke
+      - contract
+    if: >-
+      ${{
+        github.event_name == 'schedule'
+        || github.event_name == 'workflow_dispatch'
+        || (
+          github.event_name == 'push'
+          && github.ref_name == github.event.repository.default_branch
+        )
+      }}
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Generate Pydantic API models
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
+
+      - name: Run system functional regression suite
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system -m "functional and regression" --mobile=false --strict-markers
+
+      - name: Generate Allure report
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            allure generate allure-results -o allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-regression
+          path: allure-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-regression
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  performance:
+    name: Non-functional load test
+    needs: regression
+    if: >-
+      ${{
+        (
+          github.event_name == 'push'
+          && github.ref_name == github.event.repository.default_branch
+        )
+        || github.event_name == 'schedule'
+        || (
+          github.event_name == 'workflow_dispatch'
+          && inputs.run_load_test
+        )
+      }}
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Run JMeter load test
         env:
           VUSERS: ${{ vars.VUSERS || '2' }}
           RAMPUP: ${{ vars.RAMPUP || '3s' }}
@@ -86,21 +288,42 @@ jobs:
           docker compose -f docker-compose.yml exec -T \
             -e VUSERS="$VUSERS" -e RAMPUP="$RAMPUP" -e HOLDFOR="$HOLDFOR" \
             test-runner bash -c '
-              mkdir -p tests/performance/data
-              touch tests/performance/data/jmeter_test_users.csv
+              mkdir -p tests/system/performance/data
+              touch tests/system/performance/data/jmeter_test_users.csv
               python -m bzt \
                 -o settings.artifacts-dir=/workspace/jmeter-report \
-                -o scenarios.jmeter-test.properties.test_user_csv_path=tests/performance/data/jmeter_test_users.csv \
+                -o scenarios.jmeter-test.properties.test_user_csv_path=tests/system/performance/data/jmeter_test_users.csv \
                 -o execution.1.concurrency="$VUSERS" \
                 -o execution.1.ramp-up="$RAMPUP" \
                 -o execution.1.hold-for="$HOLDFOR" \
-                tests/performance/taurus_test_suite.yml
+                tests/system/performance/taurus_test_suite.yml
             '
 
-      - name: Upload JMeter Report Artifact
+      - name: Upload JMeter report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jmeter-report
-          path: ${{ github.workspace }}/jmeter-report/
-          if-no-files-found: error
+          path: jmeter-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-performance
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans

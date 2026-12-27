@@ -112,7 +112,7 @@ HOLDFOR=20s
 
 The workflow creates a `.env` file automatically at runtime from these values, which is then used by Docker Compose and the test suite.
 
-To start the CI workflow, push a commit to a branch or open a pull request in the repository. GitHub Actions will automatically trigger the pipeline and execute the contract, API, UI, and load tests in sequence.
+The GitHub Actions workflow runs a functional smoke gate and a system-integration contract gate on pull requests and pushes. On pushes to the repository's default branch, it also runs the functional regression suite and JMeter load test. A daily scheduled run exercises the full regression and load-test gates; manual runs can disable the load test. Failed gates block dependent stages, while Allure reports and Docker diagnostics are uploaded as workflow artifacts.
 
 ## Environment Setup
 
@@ -199,7 +199,7 @@ Use `--use-mock-client` to force the shared API client to use the mock client. F
 Example:
 
 ```bash
-pytest -m "api or ui" \
+pytest -m "system and functional" \
   --api-base-url=http://127.0.0.1:8000 \
   --api-admin-username=admin \
   --api-admin-password=secret \
@@ -279,7 +279,7 @@ LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
 The runner waits for the application, frontend, Mailpit, and mock OAuth2 server to respond before opening the shell. From inside it:
 
 ```bash
-pytest -m "contract or api or ui"
+pytest tests/system -m "functional"
 ```
 
 The container sets the service URLs and database connection settings, so no host-specific URL overrides are needed. Headless Chrome is configured by default.
@@ -288,6 +288,23 @@ Run `exit` to leave the shell. Stop the app stack when finished with `docker com
 
 
 
+## Test Organization and Markers
+
+Test cases are grouped by test level first, then by execution surface:
+
+- `tests/system/api/test_cases` and `tests/system/ui/test_cases` cover system-level functional behavior.
+- `tests/system/performance` contains load-test configuration and preparation; its pytest preparation test is classified as non-functional system testing.
+- `tests/system/api/test_cases/user_management/contract` contains API contract checks marked as system-integration tests. They remain with the API suite to retain API-scoped fixtures.
+
+API and UI describe how the system is accessed, not test levels. Pytest markers
+classify independent dimensions: `component`, `component_integration`,
+`system_integration`, `system`, and `acceptance` for level; `functional` and
+`non_functional` for test type; and
+`smoke` and `regression` for cross-cutting selection. Only assign levels that
+are supported by the test's intent; the current suite does not yet contain
+component or acceptance tests. The `prepare_pydantic_models` marker remains
+only for the internal model-generation helper.
+
 ## Running Functional Testing
 
 Run these commands inside the test-runner shell.
@@ -295,7 +312,7 @@ Run these commands inside the test-runner shell.
 ### Run all functional tests
 
 ```bash
-pytest -m "contract or api or ui"
+pytest tests/system -m "functional"
 ```
 
 This runs the contract, API, and UI test groups. It does not include the Pydantic model-generation helper or the separate JMeter performance tests below.
@@ -303,25 +320,25 @@ This runs the contract, API, and UI test groups. It does not include the Pydanti
 ### Run API Contract tests only
 
 ```bash
-pytest -m "contract"
+pytest tests/system/api/test_cases/user_management/contract -m "system_integration and functional"
 ```
 
 ### Run API tests only
 
 ```bash
-pytest -m "api"
+pytest tests/system/api/test_cases -m "functional"
 ```
 
 ### Run UI tests only
 
 ```bash
-pytest -m "ui"
+pytest tests/system/ui/test_cases -m "functional"
 ```
 
 ### Run the Pydantic model-generation helper
 
 ```bash
-pytest tests/api/intern/test_create_pydantic_models.py
+pytest tests/system/api/intern/test_create_pydantic_models.py
 ```
 
 ### Test Reporting with Allure
@@ -355,7 +372,7 @@ The load test configuration requires the following parameters to be defined:
 python -m bzt \
   -o settings.artifacts-dir="tests/jmeter-report" \
   -o modules.jmeter.path="$JMETER_HOME/bin/jmeter" \
-  tests/performance/taurus_test_suite.yml
+  tests/system/performance/taurus_test_suite.yml
 ```
 
 
@@ -416,7 +433,7 @@ docker compose build test-runner
 ### 2) Run the visible UI tests
 
 ```bash
-pytest tests/ui -m ui --ui-headless false
+pytest tests/system/ui/test_cases -m "system and functional" --ui-headless false
 ```
 
 The script starts a virtual desktop on display `:99` if one is not already running. In VS Code, open the forwarded port at:
