@@ -36,15 +36,15 @@ inputs:
   backend_host:
     description: Backend host exposed to the application
     required: false
-    default: http://localhost:8000
+    default: http://backend:8000
   frontend_host:
     description: Frontend host exposed to the application
     required: false
-    default: http://localhost:3000
+    default: http://frontend
   allowed_hosts:
     description: Django allowed hosts
     required: false
-    default: localhost,127.0.0.1
+    default: localhost,127.0.0.1,backend,frontend
   react_app_frontend_host:
     description: Frontend host embedded in the frontend image
     required: false

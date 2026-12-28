@@ -40,9 +40,9 @@ jobs:
           django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
           django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
           django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
           react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
       - name: Generate Pydantic API models
@@ -110,9 +110,9 @@ jobs:
           django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
           django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
           django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
           react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
       - name: Generate Pydantic API models
@@ -192,9 +192,9 @@ jobs:
           django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
           django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
           django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
           react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
       - name: Generate Pydantic API models
@@ -274,9 +274,9 @@ jobs:
           django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
           django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
           django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          backend_host: ${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          frontend_host: ${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
           react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
       - name: Run JMeter load test
