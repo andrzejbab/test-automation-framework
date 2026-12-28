@@ -113,6 +113,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="MOCK OAuth2 Server url (overrides MOCK_OAUTH2_SERVER_URL)",
     )
 
+    parser.addoption(
+        "--postgres-host",
+        action="store",
+        default=None,
+        help="Postgres host url (overrides POSTGRES_HOST)",
+    )
+
+    parser.addoption(
+        "--postgres-port",
+        action="store",
+        default=None,
+        help="Postgres port (overrides POSTGRES_PORT)",
+    )
+
 
 
 # Load env files before fixtures run.

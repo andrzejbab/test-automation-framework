@@ -124,12 +124,15 @@ def db_manager(pytestconfig: pytest.Config):
     postgres_db = get_option_env(pytestconfig, "--postgres_db", "POSTGRES_DB")
     postgres_user = get_option_env(pytestconfig, "--postgres_user", "POSTGRES_USER")
     postgres_password = get_option_env(pytestconfig, "--postgres_password", "POSTGRES_PASSWORD")
+    postgres_host = get_option_env(pytestconfig, "--postgres-host", "POSTGRES_HOST")
+    postgres_port = get_option_env(pytestconfig, "--postgres-port", "POSTGRES_PORT")
+
     db_url = URL.create(
         "postgresql+psycopg",
         username=postgres_user,
         password=postgres_password,
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        host=postgres_host,
+        port=postgres_port,
         database=postgres_db,
     )
     db_manager_obj = DatabaseManager(db_url=db_url)
@@ -145,10 +148,6 @@ def db_session(db_manager):
     yield session
     # Clean up
     session.close()
-
-
-# def _mock_oauth2_server_url():
-#     return os.getenv("MOCK_OAUTH2_SERVER_URL", "http://localhost:8090").rstrip("/")
 
 
 @pytest.fixture

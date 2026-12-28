@@ -52,8 +52,8 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-strong-database-password}
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - BACKEND_HOST=${BACKEND_HOST:-http://localhost:8000}
-      - FRONTEND_HOST=${FRONTEND_HOST:-http://localhost:3000}
+      - BACKEND_HOST=${BACKEND_HOST:-http://backend:8000}
+      - FRONTEND_HOST=${FRONTEND_HOST:-http://frontend}
       - GOOGLE_OIDC_CLIENT_ID=${GOOGLE_OIDC_CLIENT_ID:-GOOGLE_OIDC_CLIENT_ID}
       - GOOGLE_OIDC_CLIENT_SECRET=${GOOGLE_OIDC_CLIENT_SECRET:-GOOGLE_OIDC_CLIENT_SECRET}
       - GOOGLE_OIDC_REDIRECT_URI=${GOOGLE_OIDC_REDIRECT_URI:-}
@@ -90,7 +90,7 @@ services:
       context: .
       dockerfile: Dockerfile.test
     init: true
-    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    user: "${LOCAL_UID:-1001}:${LOCAL_GID:-1001}"
     working_dir: /workspace
     ports:
       - "127.0.0.1:8001:8001"

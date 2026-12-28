@@ -40,79 +40,28 @@ This repository demonstrates a complete automation pipeline for a SaaS product d
 
 ## Environment Setup for GitHub Actions CI
 
-The CI pipeline reads configuration from GitHub Actions secrets and variables.Values are injected into the test environment and Docker Compose configuration before the application stack and test suites are started.
+The workflow creates a root `.env` file before starting the Docker Compose environment. `GHCR_PAT` is required to authenticate to GitHub Container Registry and pull the backend and frontend images.
 
-Required GitHub Actions configuration:
-- `GHCR_PAT` — GitHub Container Registry token used to pull the required Docker images(test target).
+Configure these GitHub Actions secrets as needed; each has a fallback:
 
-Recommended GitHub secrets:
-- `SECRET_KEY`
-- `DJANGO_ADMIN_USER`
-- `DJANGO_ADMIN_EMAIL`
-- `DJANGO_ADMIN_PASSWORD`
-- `POSTGRES_DB`
-- `POSTGRES_USER`
-- `POSTGRES_PASSWORD`
-- `POSTGRES_HOST`
-- `POSTGRES_PORT`
+- `POSTGRES_DB` (`db_test`)
+- `POSTGRES_USER` (`db_test`)
+- `POSTGRES_PASSWORD` (`strong-database-password`)
+- `SECRET_KEY` (`test_secret_1234567`)
+- `DJANGO_ADMIN_USER` (`test_admin`)
+- `DJANGO_ADMIN_EMAIL` (`test_admin@local.local`)
+- `DJANGO_ADMIN_PASSWORD` (`test_admin_pass_1234567`)
 
-Recommended GitHub variables:
-- `BACKEND_HOST`
-- `FRONTEND_HOST`
-- `ALLOWED_HOSTS`
-- `REACT_APP_FRONTEND_HOST`
-- `TEST_API_BASE_URL`
-- `TEST_UI_BASE_URL`
-- `MAILPIT_HOST`
-- `UI_BROWSER`
-- `UI_HEADLESS`
-- `MOBILE`
-- `VUSERS`
-- `RAMPUP`
-- `HOLDFOR`
+These GitHub Actions variables are also optional:
 
-If a secret or variable is not defined, the workflow falls back to local development defaults such as `http://localhost:8000` and `http://localhost:3000`.
+- `BACKEND_HOST` (`http://localhost:8000`)
+- `FRONTEND_HOST` (`http://localhost:3000`)
+- `ALLOWED_HOSTS` (`localhost,127.0.0.1`)
+- `REACT_APP_FRONTEND_HOST` (`http://localhost:3000`)
 
- CI default configuration:
+Database host and port are set to `postgres:5432` inside the Compose network. The test runner also gets its API, UI, Mailpit, browser, and database endpoints from the Compose service configuration; they are not GitHub Actions variables.
 
-```bash
-# Postgres
-POSTGRES_DB=db_test
-POSTGRES_USER=db_test
-POSTGRES_PASSWORD=strong-database-password
-POSTGRES_HOST=postgres
-POSTGRES_PORT=5432
-
-# GitHub Secrets
-GHCR_PAT=your_github_token
-SECRET_KEY=test_secret_1234567
-DJANGO_ADMIN_USER=test_admin
-DJANGO_ADMIN_EMAIL=your_admin@local.local
-DJANGO_ADMIN_PASSWORD=test_admin_pass_1234567
-
-# GitHub Variables
-BACKEND_HOST=http://localhost:8000
-FRONTEND_HOST=http://localhost:3000
-ALLOWED_HOSTS=localhost,127.0.0.1
-REACT_APP_FRONTEND_HOST=http://localhost:3000
-
-# Test environment
-TEST_API_ADMIN_USERNAME=test_admin
-TEST_API_ADMIN_PASSWORD=test_admin_pass_1234567
-TEST_API_BASE_URL=http://localhost:8000/
-TEST_UI_BASE_URL=http://localhost:3000/
-MAILPIT_HOST=http://localhost:8025
-UI_BROWSER=chrome
-UI_HEADLESS=true
-MOBILE=false
-VUSERS=2
-RAMPUP=3s
-HOLDFOR=20s
-```
-
-The workflow creates a `.env` file automatically at runtime from these values, which is then used by Docker Compose and the test suite.
-
-The GitHub Actions workflow runs a functional smoke gate and a system-integration contract gate on pull requests and pushes. On pushes to the repository's default branch, it also runs the functional regression suite and JMeter load test. A daily scheduled run exercises the full regression and load-test gates; manual runs can disable the load test. Failed gates block dependent stages, while Allure reports and Docker diagnostics are uploaded as workflow artifacts.
+The workflow runs the functional smoke suite and system-integration contract suite on pushes, pull requests, scheduled runs, and manual runs. Regression tests run on scheduled and manual runs and on pushes to the default branch. The JMeter load test runs after regression on scheduled runs, default-branch pushes, and manual runs; the manual `run_load_test` input can disable it. The smoke, contract, and regression jobs upload Allure reports; the performance job uploads its JMeter report. Jobs upload Docker diagnostics when they fail, and later stages depend on earlier gates succeeding.
 
 ## Environment Setup
 
@@ -139,7 +88,7 @@ Example URLs:
 POSTGRES_DB=db_test
 POSTGRES_USER=db_test
 POSTGRES_PASSWORD=strong-database-password
-POSTGRES_HOST=postgres
+POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 
 # Target application
@@ -228,18 +177,21 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u GITHUB_USERNAME --password-stdin
 Pull and start the app, database, and Mailpit:
 
 ```bash
-docker compose pull
+docker compose pull backend frontend
 docker compose up -d
 ```
 
-### 2) Build the test runner
+The default Compose configuration starts PostgreSQL, Mailpit, the backend, and the frontend. The `test` profile adds the mock OAuth2 server and test runner.
+
+### 2) Start the test environment
 
 The first build installs the Python test requirements, Chrome, Java, JMeter, and Allure CLI:
 
 ```bash
-docker compose build test-runner
-docker compose --profile test up -d
+docker compose --profile test up -d --build
 ```
+
+The test runner waits for its dependent services, then stays running for test commands. Its image targets `linux/amd64`; Docker may use emulation on ARM hosts.
 
 For OIDC tests, set these values in `.env` so the backend uses the mock provider:
 
@@ -279,7 +231,7 @@ LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
 The runner waits for the application, frontend, Mailpit, and mock OAuth2 server to respond before opening the shell. From inside it:
 
 ```bash
-pytest tests/system -m "functional"
+pytest tests/system -m "smoke"
 ```
 
 The container sets the service URLs and database connection settings, so no host-specific URL overrides are needed. Headless Chrome is configured by default.
@@ -307,38 +259,56 @@ only for the internal model-generation helper.
 
 ## Running Functional Testing
 
-Run these commands inside the test-runner shell.
-
-### Run all functional tests
+Run the gates in the same order as the CI quality pipeline. Open a test-runner shell first:
 
 ```bash
-pytest tests/system -m "functional"
+docker compose --profile test exec test-runner bash
 ```
 
-This runs the contract, API, and UI test groups. It does not include the Pydantic model-generation helper or the separate JMeter performance tests below.
+### Generate Pydantic API models
 
-### Run API Contract tests only
+Run this preparation step before each functional gate:
 
 ```bash
-pytest tests/system/api/test_cases/user_management/contract -m "system_integration and functional"
+pytest tests/system/api/intern/test_create_pydantic_models.py \
+  --alluredir=allure-results-preparation --strict-markers
 ```
 
-### Run API tests only
+### 1. Functional smoke gate
 
 ```bash
-pytest tests/system/api/test_cases -m "functional"
+pytest tests/system -m "functional and smoke" --mobile=false --strict-markers
 ```
 
-### Run UI tests only
+This is the first CI gate and provides a fast check of the most important functional flows.
+
+### 2. System-integration contract gate
 
 ```bash
-pytest tests/system/ui/test_cases -m "functional"
+pytest tests/system/api/test_cases/user_management/contract \
+  -m "system_integration and functional" --mobile=false --strict-markers
 ```
 
-### Run the Pydantic model-generation helper
+This gate validates API contracts and system-integration behavior after the smoke gate succeeds.
+
+### 3. Functional regression gate
 
 ```bash
-pytest tests/system/api/intern/test_create_pydantic_models.py
+pytest tests/system -m "functional and regression" --mobile=false --strict-markers
+```
+
+This gate runs the broader functional regression suite after smoke and contract checks pass. In CI it is enabled for scheduled runs, manual runs, and pushes to the default branch.
+
+### Additional targeted runs
+
+Run API or UI tests directly only when investigating or developing outside the CI gate sequence:
+
+```bash
+# API functional tests
+pytest tests/system/api/test_cases -m "functional" --mobile=false --strict-markers
+
+# UI functional tests
+pytest tests/system/ui/test_cases -m "functional" --mobile=false --strict-markers
 ```
 
 ### Test Reporting with Allure
