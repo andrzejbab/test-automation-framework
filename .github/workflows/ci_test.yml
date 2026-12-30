@@ -30,6 +30,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
+
       - uses: ./.github/actions/setup-test-environment
         with:
           ghcr_pat: ${{ secrets.GHCR_PAT }}
@@ -53,8 +61,60 @@ jobs:
 
       - name: Run functional smoke suite
         run: |
+          mkdir -p artifacts/junit
           docker compose -f docker-compose.yml exec -T test-runner \
-            pytest tests/system -m "functional and smoke" --mobile=false --strict-markers
+            pytest tests/system -m "functional and smoke" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/smoke.xml
+
+      - name: Calculate quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/smoke.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/smoke.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite smoke \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
+
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-smoke
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Generate Allure report
         if: always()
@@ -100,6 +160,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
+
       - uses: ./.github/actions/setup-test-environment
         with:
           ghcr_pat: ${{ secrets.GHCR_PAT }}
@@ -123,9 +191,61 @@ jobs:
 
       - name: Run system-integration contract suite
         run: |
+          mkdir -p artifacts/junit
           docker compose -f docker-compose.yml exec -T test-runner \
             pytest tests/system/api/test_cases/user_management/contract \
-            -m "system_integration and functional" --mobile=false --strict-markers
+            -m "system_integration and functional" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/contract.xml
+
+      - name: Calculate quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/contract.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/contract.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite contract \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
+
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-contract
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Generate Allure report
         if: always()
@@ -186,6 +306,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
+
       - uses: ./.github/actions/setup-test-environment
         with:
           ghcr_pat: ${{ secrets.GHCR_PAT }}
@@ -209,8 +337,60 @@ jobs:
 
       - name: Run system functional regression suite
         run: |
+          mkdir -p artifacts/junit
           docker compose -f docker-compose.yml exec -T test-runner \
-            pytest tests/system -m "functional and regression" --mobile=false --strict-markers
+            pytest tests/system -m "functional and regression" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/regression.xml
+
+      - name: Calculate quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/regression.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/regression.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite regression \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
+
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-regression
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Generate Allure report
         if: always()
@@ -302,6 +482,44 @@ jobs:
                 -o execution.1.hold-for="$HOLDFOR" \
                 tests/system/performance/taurus_test_suite.yml
             '
+
+      - name: Calculate performance quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          JTL_ARGS=()
+          JTL_FILE=$(find jmeter-report -type f -name 'kpi.jtl' -print -quit 2>/dev/null || true)
+          if [ -n "$JTL_FILE" ]; then
+            JTL_ARGS+=(--jmeter-jtl "$JTL_FILE")
+          fi
+          SLA_ARGS=()
+          if [ -f quality/sla-thresholds.json ]; then
+            SLA_ARGS+=(--sla quality/sla-thresholds.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JTL_ARGS[@]}" "${SLA_ARGS[@]}"
+
+      - name: Add performance quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Performance quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload performance quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-performance
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload JMeter report
         if: always()

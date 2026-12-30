@@ -2,6 +2,12 @@ import pytest
 from utility.utility import load_env_files
 # Fixtures are loaded at top-level via tests/conftest.py
 
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    markers = sorted({marker.name for marker in item.iter_markers()})
+    item.user_properties.append(("markers", ",".join(markers)))
+
+
 # Pytest hook to add CLI options
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(

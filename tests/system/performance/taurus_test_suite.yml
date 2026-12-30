@@ -3,8 +3,8 @@ execution:
   iterations: 1
   scenario: prepare-jmeter-user
 - executor: jmeter
-  concurrency: 2
-  ramp-up: 3s
+  concurrency: 4
+  ramp-up: 12s
   hold-for: 20s
   scenario: jmeter-test
 scenarios:
@@ -14,7 +14,7 @@ scenarios:
     script: tests/system/performance/user_management.jmx
     properties:
       protocol: http
-      host: backend
+      host: 127.0.0.1
       port_nr: 8000
       test_user_csv_path: tests/system/performance/data/jmeter_test_users.csv
 modules:

@@ -1,0 +1,80 @@
+{
+  "baseline": {
+    "delta": null,
+    "previous_score": null
+  },
+  "caps_applied": [],
+  "component_scores": {
+    "functional": 100.0,
+    "stability": 100.0
+  },
+  "configured_weights": {
+    "contract": 0.2,
+    "functional": 0.35,
+    "security": 0.15,
+    "sla": 0.15,
+    "stability": 0.15
+  },
+  "environment": "local",
+  "grade": "A",
+  "normalized_weights": {
+    "functional": 0.7,
+    "stability": 0.3
+  },
+  "overall_score": 100.0,
+  "release_readiness": "NO_HARD_BLOCKER",
+  "run_metadata": {
+    "generated_at": "2026-12-30T16:34:07.540480+00:00",
+    "jmeter_file": null,
+    "junit_files": [
+      "tests/artifacts/junit/smoke.xml"
+    ],
+    "run_id": null,
+    "security_file": null,
+    "sla_file": null,
+    "suite": "smoke"
+  },
+  "schema_version": 1,
+  "signal_details": {
+    "contract": {
+      "pass_rate": null
+    },
+    "functional": {
+      "risk_weighted_pass_rate": 1.0
+    },
+    "security": null,
+    "sla": null,
+    "stability": {
+      "combined_instability_penalty": 0.0,
+      "flaky_rate": 0.0,
+      "functional_pass_rate_population_stddev": 0.0,
+      "skip_rate": 0.0
+    }
+  },
+  "signals_missing": [
+    "contract",
+    "sla",
+    "security"
+  ],
+  "signals_used": [
+    "functional",
+    "stability"
+  ],
+  "target_label": "local test environment",
+  "test_summary": {
+    "contract_tests": 0,
+    "errors": 0,
+    "failed": 0,
+    "flaky": 0,
+    "passed": 18,
+    "skipped": 0,
+    "status_rates": {
+      "error": 0.0,
+      "failed": 0.0,
+      "passed": 1.0,
+      "skipped": 0.0
+    },
+    "top_failing_tests": [],
+    "total": 18
+  }
+}
