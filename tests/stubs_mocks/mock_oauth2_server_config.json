@@ -1,0 +1,22 @@
+{
+  "interactiveLogin": true,
+  "tokenCallbacks": [
+    {
+      "issuerId": "default",
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": ".*",
+          "claims": {
+            "iss": "https://accounts.google.com",
+            "sub": "${subject}",
+            "email": "${subject}",
+            "email_verified": true,
+            "given_name": "Existing",
+            "family_name": "User"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,12 @@ import pytest
 from utility.utility import load_env_files
 # Fixtures are loaded at top-level via tests/conftest.py
 
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    markers = sorted({marker.name for marker in item.iter_markers()})
+    item.user_properties.append(("markers", ",".join(markers)))
+
+
 # Pytest hook to add CLI options
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -104,6 +110,27 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store",
         default=None,
         help="Postgres database password (overrides POSTGRES_PASSWORD)",
+    )
+
+    parser.addoption(
+        "--mock_oauth2_server_url",
+        action="store",
+        default=None,
+        help="MOCK OAuth2 Server url (overrides MOCK_OAUTH2_SERVER_URL)",
+    )
+
+    parser.addoption(
+        "--postgres-host",
+        action="store",
+        default=None,
+        help="Postgres host url (overrides POSTGRES_HOST)",
+    )
+
+    parser.addoption(
+        "--postgres-port",
+        action="store",
+        default=None,
+        help="Postgres port (overrides POSTGRES_PORT)",
     )
 
 

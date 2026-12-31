@@ -7,12 +7,13 @@
     "mailpit",
     "backend",
     "frontend",
+    "mock-oauth2-server",
     "test-runner"
   ],
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
   "overrideCommand": false,
-  "forwardPorts": [3000, 8000, 8001, 6080, 8025],
+  "forwardPorts": [3000, 8000, 8001, 6080, 8025, 8090],
   "customizations": {
     "vscode": {
       "extensions": [

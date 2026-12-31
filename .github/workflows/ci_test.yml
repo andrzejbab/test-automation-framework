@@ -1,81 +1,469 @@
-name: CI (Pull docker images - Contract/API/UI/Load Tests)
+name: CI Quality Gates
 
 on:
   push:
   pull_request:
+  # schedule:
+  #   - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      run_load_test:
+        description: Run the JMeter load test
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  smoke:
+    name: Functional smoke tests
     runs-on: ubuntu-latest
     environment:
       name: Test_Framework
     steps:
-      # Checkout code
       - uses: actions/checkout@v4
 
-      # Create .env file with all required variables
-      # When secrets or env are not available then defaults value will be used for test
-      - name: Create .env file for Docker Compose
-        run: |
-          cat > .env << 'EOF'
-          POSTGRES_DB=${{ secrets.POSTGRES_DB || 'db_test' }}
-          POSTGRES_USER=${{ secrets.POSTGRES_USER || 'db_test' }}
-          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
-          POSTGRES_HOST=${{ secrets.POSTGRES_HOST || 'postgres' }}
-          POSTGRES_PORT=${{ secrets.POSTGRES_PORT || '5432' }}
-          SECRET_KEY=${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
-          BACKEND_HOST=${{ vars.BACKEND_HOST || 'http://localhost:8000' }}
-          FRONTEND_HOST=${{ vars.FRONTEND_HOST || 'http://localhost:3000' }}
-          ALLOWED_HOSTS=${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1' }}
-          DJANGO_ADMIN_USER=${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
-          DJANGO_ADMIN_EMAIL=${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
-          DJANGO_ADMIN_PASSWORD=${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
-          REACT_APP_FRONTEND_HOST=${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
-          EOF
-          printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-      
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_PAT }}
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
 
-      # Build and start services using Docker Compose
-      - name: Pull app images and build test runner
-        run: |
-          docker compose -f docker-compose.yml pull backend frontend
-          docker compose -f docker-compose.yml --profile test up -d --build
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
 
-      - name: Wait for test services
+      - name: Generate Pydantic API models
         run: |
           docker compose -f docker-compose.yml exec -T test-runner \
-            /usr/local/bin/wait-for-test-services true
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
 
-      # Tests
-      - name: Run Contract, API, UI tests
+      - name: Run functional smoke suite
+        run: |
+          mkdir -p artifacts/junit
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system -m "functional and smoke" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/smoke.xml
+
+      - name: Calculate quality score
+        if: always()
         continue-on-error: true
         run: |
-          docker compose -f docker-compose.yml exec -T test-runner \
-            pytest tests/api/intern/test_create_pydantic_models.py
-          docker compose -f docker-compose.yml exec -T test-runner \
-            pytest -m "contract or api or ui" --mobile=false
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/smoke.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/smoke.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite smoke \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
 
-      - name: Generate Allure HTML Report
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-smoke
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Generate Allure report
         if: always()
         run: |
           docker compose -f docker-compose.yml exec -T test-runner \
             allure generate allure-results -o allure-report --clean
 
-      - name: Upload Allure Report as Artifact
+      - name: Upload Allure report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: allure-html-report
+          name: allure-smoke
           path: allure-report/
-          retention-days: 14 # Keeps the report for 14 days to save storage
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: JMeter load tests
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-smoke
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  contract:
+    name: System-integration contract tests
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Generate Pydantic API models
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
+
+      - name: Run system-integration contract suite
+        run: |
+          mkdir -p artifacts/junit
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/test_cases/user_management/contract \
+            -m "system_integration and functional" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/contract.xml
+
+      - name: Calculate quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/contract.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/contract.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite contract \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
+
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-contract
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Generate Allure report
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            allure generate allure-results -o allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-contract
+          path: allure-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-contract
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  regression:
+    name: System functional regression
+    needs:
+      - smoke
+      - contract
+    if: >-
+      ${{
+        !cancelled()
+        && needs.smoke.result == 'success'
+        && (
+          github.event_name == 'schedule'
+          || github.event_name == 'workflow_dispatch'
+          || (
+            github.event_name == 'push'
+            && github.ref_name == github.event.repository.default_branch
+          )
+        )
+      }}
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore previous quality score
+        uses: actions/cache/restore@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            quality-score-${{ github.workflow }}-${{ github.job }}-
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Generate Pydantic API models
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system/api/intern/test_create_pydantic_models.py \
+            --alluredir=allure-results-preparation --strict-markers
+
+      - name: Run system functional regression suite
+        run: |
+          mkdir -p artifacts/junit
+          docker compose -f docker-compose.yml exec -T test-runner \
+            pytest tests/system -m "functional and regression" --mobile=false --strict-markers \
+            --junitxml=artifacts/junit/regression.xml
+
+      - name: Calculate quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          JUNIT_ARGS=()
+          if [ -f artifacts/junit/regression.xml ]; then
+            JUNIT_ARGS+=(--junit artifacts/junit/regression.xml)
+          fi
+          PREVIOUS_ARGS=()
+          if [ -f quality-baseline/quality-score.json ]; then
+            PREVIOUS_ARGS+=(--previous quality-baseline/quality-score.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --suite regression \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JUNIT_ARGS[@]}" "${PREVIOUS_ARGS[@]}"
+
+      - name: Add quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Update quality score baseline cache
+        if: always() && hashFiles('artifacts/quality-score.json') != ''
+        run: |
+          mkdir -p quality-baseline
+          cp artifacts/quality-score.json quality-baseline/quality-score.json
+
+      - name: Save quality score baseline
+        if: always() && hashFiles('quality-baseline/quality-score.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: quality-baseline/
+          key: quality-score-${{ github.workflow }}-${{ github.job }}-${{ github.run_id }}
+
+      - name: Upload quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-regression
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Generate Allure report
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml exec -T test-runner \
+            allure generate allure-results -o allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-regression
+          path: allure-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-regression
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
+
+  performance:
+    name: Non-functional load test
+    needs: regression
+    if: >-
+      ${{
+        (
+          github.event_name == 'push'
+          && github.ref_name == github.event.repository.default_branch
+        )
+        || github.event_name == 'schedule'
+        || (
+          github.event_name == 'workflow_dispatch'
+          && inputs.run_load_test
+        )
+      }}
+    runs-on: ubuntu-latest
+    environment:
+      name: Test_Framework
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          ghcr_pat: ${{ secrets.GHCR_PAT }}
+          postgres_db: ${{ secrets.POSTGRES_DB || 'db_test' }}
+          postgres_user: ${{ secrets.POSTGRES_USER || 'db_test' }}
+          postgres_password: ${{ secrets.POSTGRES_PASSWORD || 'strong-database-password' }}
+          secret_key: ${{ secrets.SECRET_KEY || 'test_secret_1234567' }}
+          django_admin_user: ${{ secrets.DJANGO_ADMIN_USER || 'test_admin' }}
+          django_admin_email: ${{ secrets.DJANGO_ADMIN_EMAIL || 'test_admin@local.local' }}
+          django_admin_password: ${{ secrets.DJANGO_ADMIN_PASSWORD || 'test_admin_pass_1234567' }}
+          backend_host: ${{ vars.BACKEND_HOST || 'http://backend:8000' }}
+          frontend_host: ${{ vars.FRONTEND_HOST || 'http://frontend' }}
+          allowed_hosts: ${{ vars.ALLOWED_HOSTS || 'localhost,127.0.0.1,backend,frontend' }}
+          react_app_frontend_host: ${{ vars.REACT_APP_FRONTEND_HOST || 'http://localhost:3000' }}
+
+      - name: Run JMeter load test
         env:
           VUSERS: ${{ vars.VUSERS || '2' }}
           RAMPUP: ${{ vars.RAMPUP || '3s' }}
@@ -84,21 +472,80 @@ jobs:
           docker compose -f docker-compose.yml exec -T \
             -e VUSERS="$VUSERS" -e RAMPUP="$RAMPUP" -e HOLDFOR="$HOLDFOR" \
             test-runner bash -c '
-              mkdir -p tests/performance/data
-              touch tests/performance/data/jmeter_test_users.csv
+              mkdir -p tests/system/performance/data
+              touch tests/system/performance/data/jmeter_test_users.csv
               python -m bzt \
                 -o settings.artifacts-dir=/workspace/jmeter-report \
-                -o scenarios.jmeter-test.properties.test_user_csv_path=tests/performance/data/jmeter_test_users.csv \
+                -o scenarios.jmeter-test.properties.test_user_csv_path=tests/system/performance/data/jmeter_test_users.csv \
                 -o execution.1.concurrency="$VUSERS" \
                 -o execution.1.ramp-up="$RAMPUP" \
                 -o execution.1.hold-for="$HOLDFOR" \
-                tests/performance/taurus_test_suite.yml
+                tests/system/performance/taurus_test_suite.yml
             '
 
-      - name: Upload JMeter Report Artifact
+      - name: Calculate performance quality score
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          JTL_ARGS=()
+          JTL_FILE=$(find jmeter-report -type f -name 'kpi.jtl' -print -quit 2>/dev/null || true)
+          if [ -n "$JTL_FILE" ]; then
+            JTL_ARGS+=(--jmeter-jtl "$JTL_FILE")
+          fi
+          SLA_ARGS=()
+          if [ -f quality/sla-thresholds.json ]; then
+            SLA_ARGS+=(--sla quality/sla-thresholds.json)
+          fi
+          PYTHONPATH=tests python3 -m utility.quality_score.main \
+            --environment "Test_Framework" \
+            --target-label "CI test environment" \
+            --output-dir artifacts \
+            "${JTL_ARGS[@]}" "${SLA_ARGS[@]}"
+
+      - name: Add performance quality score to workflow summary
+        if: always()
+        run: |
+          if [ -f artifacts/quality-score.md ]; then
+            cat artifacts/quality-score.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Performance quality score report unavailable; inspect the scorer step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload performance quality artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-artifacts-performance
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload JMeter report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jmeter-report
-          path: ${{ github.workspace }}/jmeter-report/
-          if-no-files-found: error
+          path: jmeter-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture Docker diagnostics
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps --all > docker-compose-status.txt
+          docker compose -f docker-compose.yml logs --no-color > docker-compose.log
+
+      - name: Upload Docker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-diagnostics-performance
+          path: |
+            docker-compose-status.txt
+            docker-compose.log
+          if-no-files-found: warn
+
+      - name: Stop test environment
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
