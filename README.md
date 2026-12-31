@@ -1,18 +1,19 @@
 # Test Automation Framework
 
-A comprehensive QA automation suite for a containerized SaaS platform. This project combines black-box UI automation with API contract validation and test orchestration to provide end-to-end quality coverage for modern web applications.
+A comprehensive QA automation framework for a containerized SaaS platform. It combines black-box UI and API testing, performance testing, CI quality gates, and an artifact-based quality score to make both test execution and QA assessment repeatable.
 
-All automated test cases in this project are executed through a GitHub-based CI pipeline, enabling repeatable, version-controlled test runs in the cloud without requiring local orchestration for every execution.
+Run the test suite in the Docker test-runner container or directly on your host against the application exposed on localhost. GitHub Actions runs the same core test gates and publishes their reports and quality-score artifacts.
 
 ## Overview
 
-This repository demonstrates a complete automation pipeline for a SaaS product deployed in isolated Docker environments. It validates:
+This repository demonstrates a QA process for a SaaS product deployed in isolated Docker environments. It validates and reports:
 
 - Contract and REST API validation using OpenAPI/Swagger-driven testing
 - End-to-end user flows using Selenium UI automation
 - Application performance under load using JMeter load testing
 - Test execution and reporting with Pytest and Allure
-- Local and remote execution in GitHub Codespaces or Dockerized environments
+- Artifact-based QA assessment with a black-box quality score, shown in CI summaries and retained as workflow artifacts
+- Local host execution or an isolated Docker test-runner environment
 
 ## Tech Stack
 
@@ -33,6 +34,7 @@ This repository demonstrates a complete automation pipeline for a SaaS product d
 - Property-based API testing using Schemathesis against the backend Swagger/OpenAPI schema
 - End-to-end UI validation for user journeys and critical flows
 - Load testing with JMeter to measure application performance and identify bottlenecks
+- A QA process that calculates an auditable quality score from available test and runtime artifacts; the score is decision support, not a release gate
 - CI-friendly execution with headless browser support and report generation
 - Visual debugging support using VNC for local and remote development workflows
 
@@ -61,70 +63,123 @@ These GitHub Actions variables are also optional:
 
 Database host and port are set to `postgres:5432` inside the Compose network. The test runner also gets its API, UI, Mailpit, browser, and database endpoints from the Compose service configuration; they are not GitHub Actions variables.
 
-The workflow runs the functional smoke suite and system-integration contract suite on pushes, pull requests, scheduled runs, and manual runs. Regression tests run on scheduled and manual runs and on pushes to the default branch. The JMeter load test runs after regression on scheduled runs, default-branch pushes, and manual runs; the manual `run_load_test` input can disable it. The smoke, contract, and regression jobs upload Allure reports; the performance job uploads its JMeter report. Jobs upload Docker diagnostics when they fail, and later stages depend on earlier gates succeeding.
+The workflow runs functional smoke and system-integration contract suites on pushes, pull requests, and manual runs. Regression tests run on manual runs and pushes to the default branch; the scheduled trigger is currently disabled in the workflow. JMeter load testing runs on default-branch pushes and, after regression, on manual runs when `run_load_test` is enabled. Each test gate calculates a quality score from its available artifacts and publishes it in the workflow summary; score generation does not gate test jobs. The smoke, contract, and regression jobs upload Allure reports, and the performance job uploads its JMeter report. Jobs upload Docker diagnostics when they fail.
 
 ## Environment Setup
 
-This setup was tested locally on Ubuntu and GitHub Codespaces.
+The recommended setup runs pytest and the application in Docker. This keeps test dependencies and service URLs consistent with CI. Running pytest directly on the host is an optional alternative for local debugging.
 
-Before starting, ensure the following tools are installed:
+### Recommended: Docker test-runner
 
-- Docker Engine with the Docker Compose plugin
-- Git
+Install Docker Engine with the Compose plugin and Git. The test-runner image includes Python, Chrome, Java, JMeter, and Allure CLI; these tools do not need to be installed on the host for Docker-based tests. The image targets `linux/amd64`, so Docker may use emulation on ARM hosts.
 
-Python, the browser, Java, JMeter, and Allure CLI are installed in the test-runner image; they do not need to be installed on the host.
-The runner targets `linux/amd64`; Docker uses emulation on ARM computers, which may run more slowly.
+#### Docker `.env`
 
-Create a `.env` file in the project root with the values required to start the application. The test runner uses Compose service names for the API, UI, database, and Mailpit, so the localhost URLs in this example are for host-based access and are overridden inside the test container.
-
-When working in a browser-accessible environment such as GitHub Codespaces, the application is typically exposed through a proxy HTTPS endpoint rather than `localhost`. In those cases, use the generated Codespace URL instead of the local host address.
-
-Example URLs:
-- Local: `http://127.0.0.1:8000`
-- Codespace: `https://<hash>-8000.app.github.dev`
+Create a root `.env` file for Docker Compose. Set the database and administrator credentials you want the test application to use:
 
 ```env
-# Postgres
+# On Linux, use the values from `id -u` and `id -g` to avoid root-owned output files.
+LOCAL_UID=1000
+LOCAL_GID=1000
+
+# Optional(Default values set in docker-compose.yml)
+POSTGRES_DB=db_test
+POSTGRES_USER=db_test
+POSTGRES_PASSWORD=strong-database-password
+SECRET_KEY=replace-with-a-local-test-secret
+DJANGO_ADMIN_USER=test_admin
+DJANGO_ADMIN_EMAIL=test_admin@local.local
+DJANGO_ADMIN_PASSWORD=replace-with-a-local-test-password
+
+
+```
+
+Compose provides defaults for the other application and mock OAuth2 settings. The test-runner receives its API, UI, database, Mailpit, and mock OAuth2 URLs from Compose using service names; do not set `TEST_API_BASE_URL`, `TEST_UI_BASE_URL`, or `MAILPIT_HOST` to localhost for this mode. Keep `.env` out of version control and do not reuse production credentials.
+
+If the application images are private, authenticate to GitHub Container Registry with a token that can read the packages:
+
+```bash
+read -s -p "GitHub token: " GITHUB_TOKEN; echo
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u GITHUB_USERNAME --password-stdin
+unset GITHUB_TOKEN
+```
+
+Build and start the full environment, then open a shell in the test-runner:
+
+```bash
+docker compose --profile test up -d --build
+docker compose --profile test exec test-runner bash
+```
+
+The runner waits for its dependent services before accepting test commands. From `/workspace`, run pytest, for example:
+
+```bash
+pytest tests/system -m "functional and smoke" --mobile=false --strict-markers
+```
+
+The repository also includes a VS Code Dev Container configuration for this same Docker setup. Install the **Dev Containers** extension and select **Dev Containers: Reopen in Container** to use VS Code's Testing panel, **Debug Test**, and the configured pytest debugger. No host Python environment is needed.
+
+### Optional: host-local test runner
+
+Use this option when you want to debug pytest or Selenium directly on your computer. Docker is still required for PostgreSQL, Mailpit, the application, and the mock OAuth2 server. Install Docker Engine with the Compose plugin, Git, Python 3.11, and Chrome for UI tests. Java and JMeter are needed only for performance tests; Allure CLI is needed only to generate a browsable HTML report.
+
+#### Host-local `.env`
+
+Create or adjust the root `.env` with the same database and administrator credentials as the Docker setup, plus host-published service URLs. Set `UI_HEADLESS=false` to see the local Chrome window:
+
+```env
 POSTGRES_DB=db_test
 POSTGRES_USER=db_test
 POSTGRES_PASSWORD=strong-database-password
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
+SECRET_KEY=replace-with-a-local-test-secret
+DJANGO_ADMIN_USER=test_admin
+DJANGO_ADMIN_EMAIL=test_admin@local.local
+DJANGO_ADMIN_PASSWORD=replace-with-a-local-test-password
 
-# Target application
-REACT_APP_API_HOST=http://127.0.0.1:8000
-REACT_APP_FRONTEND_HOST=http://127.0.0.1:3000
 BACKEND_HOST=http://127.0.0.1:8000
 FRONTEND_HOST=http://127.0.0.1:3000
-ALLOWED_HOSTS=localhost,127.0.0.1, ,https://<hash>-8000.app.github.dev,https://<hash>-3000.app.github.dev
-SECRET_KEY=your_secret_key
-DJANGO_ADMIN_USER=test_admin
-DJANGO_ADMIN_EMAIL=your_admin@local.local
-DJANGO_ADMIN_PASSWORD=test_admin_pass_1234567
+REACT_APP_FRONTEND_HOST=http://localhost:3000
+MOCK_OAUTH2_SERVER_URL=http://127.0.0.1:8090
 
-# Functional tests
-TEST_API_BASE_URL=http://127.0.0.1:8000
+TEST_API_BASE_URL=http://127.0.0.1:8000/
 TEST_API_ADMIN_USERNAME=test_admin
-TEST_API_ADMIN_PASSWORD=test_admin_pass_1234567
-# Optional credentials for mock authentication with --use-mock-client
-TEST_API_USERNAME=test_admin
-TEST_API_PASSWORD=test_admin_pass_1234567
+TEST_API_ADMIN_PASSWORD=replace-with-a-local-test-password
+TEST_UI_BASE_URL=http://127.0.0.1:3000/
 MAILPIT_HOST=http://127.0.0.1:8025
-TEST_UI_BASE_URL=http://127.0.0.1:3000
 UI_BROWSER=chrome
-# The Docker test runner uses headless Chrome
-UI_HEADLESS=true
+UI_HEADLESS=false
 MOBILE=false
 
-# JMeter
 VUSERS=2
 RAMPUP=3s
 HOLDFOR=20s
 ```
 
-### Optional CLI overrides
+Start the application services without starting the test-runner container:
 
-The values above are the default environment settings used by the suite, but they can be overridden at runtime with pytest CLI options. CLI flags take precedence over the matching environment variables.
+```bash
+docker compose --profile test up -d postgres mailpit mock-oauth2-server backend frontend
+```
+
+Create a Python environment, install the requirements, then run tests from the repository root:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+
+pytest tests/system/api/intern/test_create_pydantic_models.py \
+  --alluredir=allure-results-preparation --strict-markers
+pytest tests/system -m "functional and smoke" --mobile=false --strict-markers
+```
+
+Wait for the application and supporting services to be ready before running pytest. Tests load settings from the root `.env`. Stop the Docker services with `docker compose --profile test down` when finished.
+
+### Pytest CLI overrides
+
+CLI flags take precedence over corresponding environment variables.
 
 | Environment variable | Pytest CLI option |
 | :--- | :--- |
@@ -158,87 +213,6 @@ pytest -m "system and functional" \
 ```
 
 This is useful when you want to run the same suite against a different environment without changing the project `.env` file.
-
-## Getting Started
-
-### 1) Start the target application
-The application designated for testing is a web-based Software as a Service (SaaS) solution for small sports club management ahead of its upcoming release.
-
-If the application images are private, log in to GitHub Container Registry:
-
-```bash
-# Set the token in the host terminal where you run Docker Compose.
-# Use a GitHub token that can read the package (read:packages; private repositories may also require repo access). The token stays in that terminal’s environment; run Compose from the same terminal. Avoid putting the token directly in a command, since that can save it in shell history.
-read -s -p "GitHub token: " GITHUB_TOKEN; echo
-export GITHUB_TOKEN
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u GITHUB_USERNAME --password-stdin
-```
-
-Pull and start the app, database, and Mailpit:
-
-```bash
-docker compose pull backend frontend
-docker compose up -d
-```
-
-The default Compose configuration starts PostgreSQL, Mailpit, the backend, and the frontend. The `test` profile adds the mock OAuth2 server and test runner.
-
-### 2) Start the test environment
-
-The first build installs the Python test requirements, Chrome, Java, JMeter, and Allure CLI:
-
-```bash
-docker compose --profile test up -d --build
-```
-
-The test runner waits for its dependent services, then stays running for test commands. Its image targets `linux/amd64`; Docker may use emulation on ARM hosts.
-
-For OIDC tests, set these values in `.env` so the backend uses the mock provider:
-
-```env
-GOOGLE_OIDC_TOKEN_ENDPOINT=http://mock-oauth2-server:8080/default/token
-GOOGLE_OIDC_JWKS_ENDPOINT=http://mock-oauth2-server:8080/default/jwks
-```
-### 3) Test-runner open options 
-#### - Open the workspace inside test-runner and run test
-
-The repository includes a Dev Container configuration that connects VS Code to the test-runner container and starts the app dependencies.
-
-On Linux, set `LOCAL_UID` and `LOCAL_GID` in the project `.env` file to the values printed by `id -u` and `id -g`. This lets the container write test reports and generated files as your host user. For example, if those commands print `1001` and `1001`, add:
-
-```env
-LOCAL_UID=1001
-LOCAL_GID=1001
-```
-
-Then install the VS Code **Dev Containers** extension, open the repository folder, and run **Dev Containers: Reopen in Container** from the Command Palette. On first use, VS Code builds the test-runner image and starts the backend, frontend, Postgres, Mailpit, and mock OAuth2 services. When setup completes:
-
-- Open the Testing panel to discover and run pytest tests in the container.
-- Use a test's **Debug Test** action to debug it in the container.
-- Or open a test file and press `F5` to use the **Debug current pytest file** launch configuration.
-
-The selected Python interpreter and installed test dependencies are inside the container; you do not need a local Python environment. The runner uses headless Chrome.
-
-#### - Open a test-runner shell and run tests
-
-The repository is mounted into the container at `/workspace`, so edits and generated reports remain on your computer. On Linux or macOS, pass your user ID to avoid root-owned output files:
-
-```bash
-LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
-  docker compose --profile test run --rm test-runner bash
-```
-
-The runner waits for the application, frontend, Mailpit, and mock OAuth2 server to respond before opening the shell. From inside it:
-
-```bash
-pytest tests/system -m "smoke"
-```
-
-The container sets the service URLs and database connection settings, so no host-specific URL overrides are needed. Headless Chrome is configured by default.
-
-Run `exit` to leave the shell. Stop the app stack when finished with `docker compose down`; add `-v` only if you also want to delete the Postgres data volume.
-
-
 
 ## Test Organization and Markers
 
@@ -297,7 +271,7 @@ This gate validates API contracts and system-integration behavior after the smok
 pytest tests/system -m "functional and regression" --mobile=false --strict-markers
 ```
 
-This gate runs the broader functional regression suite after smoke and contract checks pass. In CI it is enabled for scheduled runs, manual runs, and pushes to the default branch.
+This gate runs the broader functional regression suite after the earlier gates. In CI it is enabled for manual runs and pushes to the default branch.
 
 ### Additional targeted runs
 
@@ -382,9 +356,9 @@ psql -h localhost -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 
 This optional workflow runs UI tests with a visible browser. The Docker test runner uses headless Chrome by default; its image also includes Xvfb and VNC tools for visible runs.
 
-When working in GitHub Codespaces or remote environments, you can run UI tests with a visible browser window by exposing a virtual desktop.
+For local debugging, you can run UI tests with a visible browser window by exposing the virtual desktop.
 
-For development / debugging with Codespace install extensions:  "Python Debugger", "Python", "Pylance" on your codespace
+For VS Code debugging, install the **Python**, **Python Debugger**, and **Pylance** extensions.
 
 ### 1) Rebuild the test runner if needed
 
@@ -438,6 +412,42 @@ or use: __./scripts/start_jmeter_in_vnc.sh__
   "workbench.editor.enablePreviewFromQuickOpen": false
 }
 ```
+
+## Black-Box Quality Score
+
+The score is an auditable 0–100 summary of external test and runtime artifacts. It does not read application source, coverage, diffs, or static-analysis results. The `QualityScore` class in `tests/utility/quality_score/quality_score.py` owns the configured weights and calculates/writes versioned JSON and Markdown reports under `artifacts/`. The command-line interface is in `tests/utility/quality_score/main.py` and uses this class with the default model.
+
+The CI workflow calculates a score for each functional gate and a separate score for the performance run when it executes. Reports are added to the GitHub Actions summary and uploaded with the other quality artifacts. Score generation is informational and does not change the existing test-gate exit codes or act as a release gate.
+
+### Model
+
+| Signal | Configured weight | Inputs |
+|---|---:|---|
+| Risk-weighted functional pass rate | 35% | JUnit XML test outcomes and marker properties |
+| Contract/integration integrity | 20% | JUnit cases marked `contract`, in a `/contract/` path, or from the contract suite |
+| Latency/SLA compliance | 15% | JSON observations and thresholds, optionally measured from a JMeter JTL CSV |
+| Stability/flakiness | 15% | JUnit skips/retry annotations and, when available, prior-run functional score |
+| External security/posture | 15% | JSON DAST/security findings and checks |
+
+Only signals supported by supplied artifacts are scored; remaining configured weights are normalized across present signals and both `signals_used` and `signals_missing` are recorded. No usable signals produces `UNASSESSED`, not an invented zero. Grade bands are A (90–100), B (80–89), C (70–79), D (60–69), and F (below 60).
+
+Functional and contract pass rates weight each evaluated test by tier: `p0`/`smoke` = 4, `p1` = 2, all other tests (including `regression`) = 1. Skipped tests are excluded from pass-rate denominators but reduce stability. A detected retry/flaky case reduces stability as well. If a previous score is supplied, variation in functional score between the two runs further reduces stability; longer histories can be supplied by external tooling, but are not inferred.
+
+SLA JSON uses `thresholds` and `observations` objects. Supported comparable metrics are `p95_ms`, `p99_ms`, `http_5xx_rate`, and `timeout_rate`; latency thresholds are milliseconds and rates are fractions from 0 to 1. JMeter percentiles use the nearest-rank method. The performance workflow looks for `quality/sla-thresholds.json`; a JMeter `kpi.jtl` CSV supplies observations for these metrics. When no explicit SLA thresholds are configured, measured JMeter observations are included in the report but no SLA score is inferred. Security JSON uses `findings` (each with `severity`: `critical`, `high`, `medium`, `low`, or informational `info`) and/or `checks` (each with `name`/optional `category` and `status`: `pass` or `fail`). The scorer also understands standard ZAP JSON and Nuclei JSON/JSONL findings. Findings are penalized by severity; failed checks are also penalized.
+
+### Blockers and waivers
+
+A failed `p0`/`smoke` test, failed contract test, failed auth/contract security check, or critical external finding caps the score at 40 and sets `RELEASE_BLOCKED`, regardless of the weighted score. Score generation does not change pytest or other existing quality-gate exit codes; score-based gating is not enabled by this workflow.
+
+There is no automatic waiver mechanism. Any exception must be recorded with its owner, affected test/finding, rationale, approver, and an explicit UTC expiry date in the change/release record. Expired exceptions are no longer valid and must be removed or re-approved; the underlying artifact and blocker remain visible in the score.
+
+### Pytest marker conventions
+
+The repository currently defines `smoke` and `regression` alongside scope/behavior markers such as `functional` and `system_integration`. Use `smoke` for short, release-critical journeys; use `p0`/`p1` for explicit criticality where needed; use `regression` for broader regression coverage; `contract` for checks whose principal assertion is API/schema/integration compatibility; and `auth` for authentication/authorization checks. Markers are written to JUnit properties by the root pytest configuration hook. Keep marker names registered in `pytest.ini` and ensure targeted CI suites actually execute them.
+
+### Interpretation limits
+
+This is a decision-support summary, not proof of defect-free behavior or a substitute for human release approval. `NO_HARD_BLOCKER` means no configured blocker was detected; it is not an approval or score-based gate. Scores reflect only the artifacts supplied to the run; missing artifacts are explicitly omitted, and stale/incomplete scans, test selection, nondeterminism, and environment fidelity can distort results. Security scoring recognizes reported external findings/checks, not unreported vulnerabilities. SLA quality can only be assessed against explicit thresholds. JUnit identifiers shown in reports are test names, not reliably extracted production endpoint telemetry. Baseline comparison is informative and does not itself gate a release.
 
 
 ## License
