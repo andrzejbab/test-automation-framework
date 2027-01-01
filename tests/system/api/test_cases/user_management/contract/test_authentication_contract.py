@@ -12,7 +12,7 @@ from schemathesis import checks
 @allure.story("As a Release Engineer,I want contract tests to validate API specifications before deployment,So that client integrations don't break due to unintended schema changes.")
 class TestAuthenticationContract:
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/activate/{token}/", method="GET").parametrize()
     def test_activate_contract(self, case, api_base_url, registered_user):
         with allure.step("Verify the activate endpoint contract"):
@@ -24,7 +24,7 @@ class TestAuthenticationContract:
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/authenticated_password_reset/", method="POST").parametrize()
     def test_authenticated_password_reset_contract(self, case, api_base_url, auth_api_client):
         with allure.step("Verify the authenticated password-reset contract"):
@@ -41,7 +41,7 @@ class TestAuthenticationContract:
             )
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @pytest.mark.xfail(
         reason=(
             "This endpoint intentionally returns a generic success for any supplied email "
@@ -56,7 +56,7 @@ class TestAuthenticationContract:
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/password_reset_confirm/{token}/", method="GET").parametrize()
     def test_password_reset_confirm_token_contract(self, case, api_base_url, activated_user_reset_password):
         with allure.step("Verify the password-reset confirm endpoint contract"):
@@ -68,7 +68,7 @@ class TestAuthenticationContract:
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression   
+    @pytest.mark.contract   
     @get_schema("/api/user_management/password_reset_confirm/{token}/", method="POST").parametrize()
     def test_password_reset_confirm_token_post_contract(self, case, api_base_url, activated_user_reset_password):
         with allure.step("Verify the password-reset confirmation POST contract"):
@@ -80,14 +80,14 @@ class TestAuthenticationContract:
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/register/", method="POST").parametrize()
     def test_register_contract(self, case, api_base_url):
         with allure.step("Verify the register endpoint contract"):
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @pytest.mark.xfail(
         reason=(
             "This endpoint intentionally returns a generic success for any supplied email "
@@ -102,14 +102,14 @@ class TestAuthenticationContract:
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/token/", method="POST").parametrize()
     def test_token_contract(self, case, api_base_url):
         with allure.step("Verify the token endpoint contract"):
             case.call_and_validate(base_url=api_base_url)
 
 
-    @pytest.mark.regression
+    @pytest.mark.contract
     @get_schema("/api/user_management/token/refresh/", method="POST").parametrize()
     def test_token_refresh_contract(self, case, api_base_url):
         with allure.step("Verify the token-refresh endpoint contract"):

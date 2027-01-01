@@ -193,8 +193,7 @@ jobs:
         run: |
           mkdir -p artifacts/junit
           docker compose -f docker-compose.yml exec -T test-runner \
-            pytest tests/system/api/test_cases/user_management/contract \
-            -m "system_integration and functional" --mobile=false --strict-markers \
+            pytest -m "system_integration and contract" --mobile=false --strict-markers \
             --junitxml=artifacts/junit/contract.xml
 
       - name: Calculate quality score
