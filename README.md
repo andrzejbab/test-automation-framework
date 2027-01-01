@@ -1,12 +1,12 @@
 # Test Automation Framework
 
-A comprehensive QA automation framework for a containerized SaaS platform. It combines black-box UI and API testing, performance testing, CI quality gates, and an artifact-based quality score to make both test execution and QA assessment repeatable.
+A comprehensive QA automation framework for a containerized full-stack web application. It combines black-box UI and API testing, performance testing, CI quality gates, and an artifact-based quality score to make both test execution and QA assessment repeatable.
 
 Run the test suite in the Docker test-runner container or directly on your host against the application exposed on localhost. GitHub Actions runs the same core test gates and publishes their reports and quality-score artifacts.
 
 ## Overview
 
-This repository demonstrates a QA process for a SaaS product deployed in isolated Docker environments. It validates and reports:
+This repository demonstrates a QA process for a full-stack web application deployed in isolated Docker environments. It validates and reports:
 
 - Contract and REST API validation using OpenAPI/Swagger-driven testing
 - End-to-end user flows using Selenium UI automation
